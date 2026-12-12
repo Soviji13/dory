@@ -32,6 +32,9 @@ export function Threads() {
   const isNewThreadRoute = !threadId && !externalId;
   const project = useProject();
   const [query, setQuery] = useState("");
+  const [needsYouOpen, setNeedsYouOpen] = useState(true);
+  const [workingOpen, setWorkingOpen] = useState(true);
+  const [regularOpen, setRegularOpen] = useState(true);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const listScroller = useRef<HTMLDivElement>(null);
   const [addingProject, setAddingProject] = useState(false);
@@ -177,7 +180,7 @@ export function Threads() {
           <ErrorText error={threads.error} />
           {threads.isPending && !threads.data && <p role="status" className="p-3 text-sm text-slate-500 dark:text-muted">Cargando hilos…</p>}
           {(showNewThreadDraft || sections.draftRows.length > 0) && (
-            <ul className="space-y-0.5 pb-1">
+            <ul className="space-y-0.5">
               {showNewThreadDraft && newThreadDraft && (
                 <NewThreadDraftRow draft={newThreadDraft} project={projectOf(newThreadDraft.project || null)} env={envOf(newThreadDraft.node === "local" ? (local ?? "") : newThreadDraft.node)} />
               )}
@@ -187,47 +190,36 @@ export function Threads() {
             </ul>
           )}
           {sections.needsYou.length > 0 && (
-            <ThreadSection title="Te necesitan" count={sections.needsYou.length} tone="text-amber-600 dark:text-amber-400">
+            <ThreadSection title="Te necesitan" open={needsYouOpen} onOpenChange={setNeedsYouOpen} count={sections.needsYou.length} tone="text-amber-600 dark:text-amber-400">
               {sections.needsYou.map((t) => (
                 <ThreadRow key={t.id} t={t} project={projectOf(t.project_id)} refs={refsOf(t.task_id)} env={envOf(t.node_id)} listVisible={!folded} hasDraft={false} />
               ))}
             </ThreadSection>
           )}
           {sections.working.length > 0 && (
-            <ThreadSection title="Trabajando" count={sections.working.length} tone="text-blue-600 dark:text-blue-400">
+            <ThreadSection title="Trabajando" open={workingOpen} onOpenChange={setWorkingOpen} count={sections.working.length} tone="text-blue-600 dark:text-blue-400">
               {sections.working.map((t) => (
                 <ThreadRow key={t.id} t={t} project={projectOf(t.project_id)} refs={refsOf(t.task_id)} env={envOf(t.node_id)} listVisible={!folded} hasDraft={false} />
               ))}
             </ThreadSection>
           )}
           {sections.regular.length > 0 && (
-            hasTopSections ? (
-              <ThreadSection title="Hilos" count={sections.regular.length} list={false}>
-                <VirtualThreads items={sections.regular} scroller={listScroller} row={(t, measure, index) => <ThreadRow key={t.id} t={t} project={projectOf(t.project_id)} refs={refsOf(t.task_id)} env={envOf(t.node_id)} listVisible={!folded} hasDraft={false} measure={measure} index={index} />} />
-              </ThreadSection>
-            ) : <VirtualThreads items={sections.regular} scroller={listScroller} row={(t, measure, index) => <ThreadRow key={t.id} t={t} project={projectOf(t.project_id)} refs={refsOf(t.task_id)} env={envOf(t.node_id)} listVisible={!folded} hasDraft={false} measure={measure} index={index} />} />
+            <ThreadSection title="Hilos" open={regularOpen} onOpenChange={setRegularOpen} count={sections.regular.length} list={false}>
+              <VirtualThreads items={sections.regular} scroller={listScroller} row={(t, measure, index) => <ThreadRow key={t.id} t={t} project={projectOf(t.project_id)} refs={refsOf(t.task_id)} env={envOf(t.node_id)} listVisible={!folded} hasDraft={false} measure={measure} index={index} />} />
+            </ThreadSection>
           )}
           {threads.isSuccess && !hasAnyActive && <p className="p-3 text-sm text-slate-500 dark:text-muted">No hay hilos activos.</p>}
-          <div className="mt-2 border-t border-slate-200/70 pt-1.5 dark:border-border/70">
-            <button type="button" onClick={() => setArchivedOpen((v) => !v)} aria-expanded={archivedOpen}
-              className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-medium uppercase tracking-wider text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:text-muted dark:hover:bg-raised dark:hover:text-text-secondary">
-              <span>Archivados</span>
-              <span className="ml-auto flex items-center gap-1.5">
-                {archivedThreads.isSuccess && <span className="inline-flex items-center text-[0.625rem] leading-none tabular-nums opacity-75">{sections.archived.length}</span>}
-                <CaretRight weight="bold" className={`size-3 shrink-0 transition-transform duration-150 ${archivedOpen ? "rotate-90" : ""}`} />
-              </span>
-            </button>
-            {archivedOpen && (
-              <div className="mt-0.5">
-                <ErrorText error={archivedThreads.error} />
-                {archivedThreads.isPending && !archivedThreads.data && <p role="status" className="px-2 py-2 text-xs text-slate-500 dark:text-muted">Cargando archivados…</p>}
-                {sections.archived.length > 0 && (
-                  <VirtualThreads items={sections.archived} scroller={listScroller} row={(t, measure, index) => <ThreadRow key={t.id} t={t} project={projectOf(t.project_id)} refs={refsOf(t.task_id)} env={envOf(t.node_id)} listVisible={!folded} hasDraft={false} measure={measure} index={index} />} />
-                )}
-                {archivedThreads.isSuccess && sections.archived.length === 0 && <p className="px-2 py-2 text-xs text-slate-500 dark:text-muted">No hay hilos archivados.</p>}
-              </div>
-            )}
-          </div>
+          <ThreadSection title="Archivados" open={archivedOpen} onOpenChange={setArchivedOpen}
+            count={archivedThreads.isSuccess ? sections.archived.length : undefined} list={false}>
+            <div className="mt-0.5">
+              <ErrorText error={archivedThreads.error} />
+              {archivedThreads.isPending && !archivedThreads.data && <p role="status" className="px-2 py-2 text-xs text-slate-500 dark:text-muted">Cargando archivados…</p>}
+              {sections.archived.length > 0 && (
+                <VirtualThreads items={sections.archived} scroller={listScroller} row={(t, measure, index) => <ThreadRow key={t.id} t={t} project={projectOf(t.project_id)} refs={refsOf(t.task_id)} env={envOf(t.node_id)} listVisible={!folded} hasDraft={false} measure={measure} index={index} />} />
+              )}
+              {archivedThreads.isSuccess && sections.archived.length === 0 && <p className="px-2 py-2 text-xs text-slate-500 dark:text-muted">No hay hilos archivados.</p>}
+            </div>
+          </ThreadSection>
         </div>
         </div>
       </aside>
@@ -239,15 +231,25 @@ export function Threads() {
   );
 }
 
-// ThreadSection groups threads under a compact header in the sidebar.
-function ThreadSection({ title, count, tone = "text-slate-500 dark:text-muted", list = true, children }: { title: string; count: number; tone?: string; list?: boolean; children: ReactNode }) {
+function ThreadSection({ title, count, open, onOpenChange, tone = "text-slate-500 dark:text-muted", list = true, children }: {
+  title: string;
+  count: number | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  tone?: string;
+  list?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section className="mb-2 last:mb-0">
-      <header className={`flex items-center justify-between px-2 py-1 text-[0.6875rem] font-medium uppercase tracking-wider ${tone}`}>
+    <section className="mt-4 first:mt-0">
+      <button type="button" onClick={() => onOpenChange(!open)} aria-expanded={open}
+        className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-medium uppercase tracking-wider transition-colors hover:bg-slate-100 dark:hover:bg-raised ${tone}`}>
         <span>{title}</span>
-        <span className="tabular-nums text-[0.625rem] opacity-75">{count}</span>
-      </header>
-      {list ? <ul className="space-y-0.5">{children}</ul> : children}
+        <span aria-hidden="true" className="h-px flex-1 bg-current opacity-75" />
+        {count !== undefined && <span className="text-[0.625rem] leading-none tabular-nums opacity-75">{count}</span>}
+        <CaretRight weight="bold" className={`size-3 shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open && (list ? <ul className="space-y-0.5">{children}</ul> : children)}
     </section>
   );
 }
