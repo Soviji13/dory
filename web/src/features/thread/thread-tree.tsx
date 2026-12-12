@@ -62,7 +62,7 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
   const last = page.visible - 1 + Number(page.more > 0);
   const step = Math.min(42, 220 / Math.max(1, last));
   const timing = (i: number) => ({
-    "--delay": `${(open ? i : Math.max(0, last - i)) * step}ms`,
+    "--delay": `${i * step}ms`,
     "--offset": `${i * 1.75}rem`,
   } as CSSProperties);
   const toggle = () => {
@@ -81,7 +81,7 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
     {children.length > 0 && <div className="thread-stack" data-open={open}>
       {/* The first five logos stay mounted as the strip unfolds into rows. */}
       <ul inert={!open} onTransitionEnd={e => {
-        if (!open && e.propertyName === "height" && e.target === e.currentTarget.firstElementChild) setClosing(0);
+        if (!open && e.propertyName === "height" && e.target === e.currentTarget.lastElementChild) setClosing(0);
       }}>
         {children.slice(0, Math.max(pageSize, page.visible)).map((t, i) => (
           <li key={t.id} style={timing(i)} className="thread-entry">
