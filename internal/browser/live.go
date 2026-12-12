@@ -186,13 +186,16 @@ func (m *Manager) handle(c *Client, msg clientMessage) {
 		}
 		m.mu.Lock()
 		p := m.live[msg.Tab]
-		if p != nil {
-			p.used = time.Now()
+		if p == nil || p.thread != c.thread || p.backend != "node" {
+			m.mu.Unlock()
+			return
 		}
+		p.used = time.Now()
 		m.mu.Unlock()
-		if p != nil && p.backend == "node" {
-			go p.target.Call(ctx, msg.Method, msg.Params)
-		}
+		// Preserve socket order for tap down/up and consecutive IME edits.
+		inputCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		p.target.Call(inputCtx, msg.Method, msg.Params)
 	}
 }
 

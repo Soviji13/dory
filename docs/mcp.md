@@ -206,7 +206,7 @@ Cada hilo tiene un navegador propio en su nodo. Las herramientas solo funcionan 
 
 Al pedir «muéstramelo», `browser_open` y `browser_show` presentan la página en cada cliente que tenga abierto el hilo. Por debajo de 1024 px flota sobre el chat y a partir de 1024 px se abre en el panel. Para pedir una vista concreta, el agente puede indicar `floating: true` o `floating: false`. Si nadie está conectado, la orden de presentación no se reproduce al volver.
 
-Para hacerlo manualmente en móvil, abre **Panel lateral → + → Navegador → Flotar sobre el chat**. Arrastra la franja superior para mover la ventana. **Ampliar** devuelve la vista al panel y **Ocultar** deja de mostrarla sin cerrar la pestaña del servidor.
+Para hacerlo manualmente en móvil, abre **Panel lateral → + → Navegador → Flotar sobre el chat**. Arrastra las dos líneas de la barra superior para mover la ventana y la esquina inferior derecha para cambiar su tamaño. Para escribir, toca el campo de la página y pulsa **Teclado**. Desliza el dedo sobre la página para desplazarte. **Ampliar** devuelve la vista al panel y **Ocultar** deja de mostrarla sin cerrar la pestaña del servidor.
 
 El nodo busca primero `DORY_CHROMIUM` o un navegador instalado. Si falta, descarga Chrome Headless Shell de Google al primer uso y lo reutiliza desde `browser-bin` en el directorio de datos. El servidor necesita conexión para la primera descarga, bibliotecas del sistema compatibles y un usuario que pueda ejecutar Chromium con su aislamiento activo.
 
