@@ -17,9 +17,9 @@ En **Ajustes → Hilos**, **Modelo para chats** elige el modelo por defecto de l
 
 Cada hilo se cuenta en su propia sección. Si el orquestador trabaja con siete subagentes en marcha y otros tres necesitan ayuda, **Trabajando** cuenta ocho hilos y **Te necesitan** cuenta tres. El orquestador conserva su tarjeta completa en **Trabajando**. En **Te necesitan** solo aparecen su proyecto y título como referencia sobre los tres hijos.
 
-**Te necesitan** abre todos los subagentes pendientes, primero las solicitudes y después los errores. En las demás secciones, pulsa la fila de iconos para abrir el árbol. Se muestran cinco hijos por vez. Pulsa **Mostrar 5 más** para continuar o la fila de iconos para plegar el árbol.
+**Te necesitan** abre todos los subagentes pendientes, primero las solicitudes y después los errores. En las demás secciones, pulsa la fila de iconos para ver los cinco primeros hijos y **Mostrar 5 más** para continuar. La flecha a la izquierda del padre permite abrir y cerrar el árbol. El título abre la conversación.
 
-Cada icono lleva un punto de estado. El amarillo indica una solicitud, el rojo un error, el azul trabajo en curso, el verde un resultado sin leer y el gris un resultado leído o un nodo sin conexión. **+N** indica cuántos iconos quedan fuera de la fila.
+Al desplegar el árbol, la fila de iconos se sustituye por una línea por hijo con su estado, título e icono del modelo. Con el árbol cerrado, cada icono lleva un punto de estado. El amarillo indica una solicitud, el rojo un error, el azul trabajo en curso, el verde un resultado sin leer y el gris un resultado leído o un nodo sin conexión. **+N** indica cuántos iconos quedan fuera de la fila.
 
 ## Cambiar de proveedor en un hilo
 

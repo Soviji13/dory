@@ -373,17 +373,15 @@ function ThreadRow({ t, project, refs, env, listVisible, hasDraft, child }: { t:
     <span className="flex shrink-0 items-center text-slate-400 dark:text-muted"><EnvIcon {...env} /></span>
     <ProviderIcon driver={t.provider} model={t.model} compact />
   </>;
-  const body = child ? <>
-    <span className="flex items-center gap-1.5">
-      <span className={`min-w-0 flex-1 truncate text-[0.8125rem] ${unread ? "font-semibold" : ""}`}>{t.title || "Hilo"}</span>
-      <span className={hasDraft ? "pr-6" : "group-hover/row:invisible group-focus-within/row:invisible"}><ChildStatus t={t} /></span>
+  const body = child ? (
+    <span className="flex h-7 min-w-0 items-center gap-1.5">
+      <ChildStatus t={t} />
+      <span title={t.title} className={`min-w-0 flex-1 truncate text-[0.8125rem] ${unread ? "font-semibold" : ""}`}>{t.title || "Hilo"}</span>
+      <span aria-label={t.model || t.provider} role="img" className={hasDraft ? "mr-6" : "group-hover/row:invisible group-focus-within/row:invisible"}>
+        <ProviderIcon driver={t.provider} model={t.model} compact />
+      </span>
     </span>
-    <span className="flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-slate-500 dark:text-muted">
-      {hasDraft && <span>Borrador</span>}
-      {icons}<span className="min-w-0 flex-1 truncate">{t.model || t.provider}</span>
-      {t.branch && <span className="max-w-[40%] truncate font-mono">{t.branch}</span>}
-    </span>
-  </> : <>
+  ) : <>
         {/* Project, then the state: a pending action replaces the time. */}
         <span className={`flex h-5 min-w-0 items-center gap-2 text-[0.6875rem] ${hasDraft ? "pr-6 text-amber-900/75 dark:text-amber-200/80" : "text-slate-500 dark:text-muted"}`}>
           {chat ? <ChatCircle className="-mr-1 size-[1.125rem] shrink-0" /> : <ProjectIcon project={project} className="-mr-1 size-[1.125rem]" />}
@@ -408,12 +406,12 @@ function ThreadRow({ t, project, refs, env, listVisible, hasDraft, child }: { t:
     ? "bg-amber-100/90 group-hover/row:bg-amber-200/80 [&.active]:bg-amber-200 dark:bg-amber-500/20 dark:group-hover/row:bg-amber-500/30 dark:[&.active]:bg-amber-500/35"
     : "group-hover/row:bg-slate-100 dark:group-hover/row:bg-raised/60 [&.active]:bg-slate-200 dark:[&.active]:bg-raised";
   return (
-    <div className="group/row relative">
+    <div className={`group/row relative ${child ? "[&>button]:top-0.5 [&>button]:right-0.5" : ""}`}>
       {/* A thread whose node is offline stays listed but cannot be opened. */}
       {offline ? <div aria-disabled title={`${env.name} no está conectado: este hilo no se puede abrir ahora`} onContextMenu={menu.open}
-        className={`flex min-w-0 cursor-not-allowed flex-col gap-0.5 rounded-lg ${child ? "px-1.5 py-1.5" : "px-3 py-2.5"} opacity-50 ${hasDraft ? "bg-amber-100/90 dark:bg-amber-500/20" : ""}`}>{body}</div>
+        className={`flex min-w-0 cursor-not-allowed flex-col gap-0.5 rounded-lg ${child ? "px-1.5" : "px-3 py-2.5"} opacity-50 ${hasDraft ? "bg-amber-100/90 dark:bg-amber-500/20" : ""}`}>{body}</div>
       : <Link to="/threads/$threadId" params={{ threadId: t.id }} onContextMenu={menu.open}
-        className={`group flex min-w-0 flex-col gap-0.5 rounded-lg ${child ? "px-1.5 py-1.5" : "px-3 py-2.5"} transition-colors ${cardTone}`}>{body}</Link>}
+        className={`group flex min-w-0 flex-col gap-0.5 rounded-lg ${child ? "px-1.5" : "px-3 py-2.5"} transition-colors ${cardTone}`}>{body}</Link>}
       {hasDraft && (
         <button type="button" onClick={() => clearThreadDraft(t.id)} title="Descartar borrador" aria-label="Descartar borrador"
           className="absolute right-1.5 top-1.5 z-10 grid size-6 place-items-center rounded-md text-amber-800/80 transition-colors hover:bg-amber-300/60 hover:text-amber-950 dark:text-amber-200/80 dark:hover:bg-amber-400/25 dark:hover:text-amber-100">

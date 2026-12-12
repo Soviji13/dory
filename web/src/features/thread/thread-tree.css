@@ -4,6 +4,7 @@
   --joint: 1.125rem;
   --stroke: var(--color-slate-300);
 }
+li.thread-fork:has(> .group\/row) { --joint: .875rem; }
 .dark .thread-fork { --stroke: var(--color-border-strong); }
 .thread-fork::before, .thread-fork::after {
   content: "";
