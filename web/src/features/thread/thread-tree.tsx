@@ -24,7 +24,7 @@ export function ChildStatus({ t, icon = false }: { t: Thread; icon?: boolean }) 
   return (
     <span className="relative" role="img" aria-label={`${t.title}, ${t.model || t.provider}, ${label}`}>
       <ModelLogo driver={t.provider} model={t.model} />
-      <span className={`absolute -right-0.5 -top-0.5 size-2 rounded-full bg-current ring-2 ring-slate-50 dark:ring-canvas ${color}`} />
+      <span className={`thread-dot absolute -right-0.5 -top-0.5 size-2 rounded-full bg-current ring-2 ring-slate-50 dark:ring-canvas ${color}`} />
     </span>
   );
 }
@@ -61,8 +61,9 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
   // Bound the whole stagger even when attention shows hundreds of rows.
   const last = page.visible - 1 + Number(page.more > 0);
   const step = Math.min(42, 220 / Math.max(1, last));
-  const timing = (index: number) => ({
-    "--delay": `${(open ? index : last - index) * step}ms`,
+  const timing = (i: number) => ({
+    "--delay": `${(open ? i : Math.max(0, last - i)) * step}ms`,
+    "--offset": `${i * 1.75}rem`,
   } as CSSProperties);
   const toggle = () => {
     setClosing(open && window.matchMedia("(prefers-reduced-motion: no-preference)").matches ? visible : 0);
@@ -77,34 +78,29 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
   ) : null;
   return <li ref={measure} data-index={index}>
     {full ? row(parent, false, disclosure) : <ParentReference t={parent} project={project} disclosure={disclosure} />}
-    {children.length > 0 && <>
-      <div className="thread-reveal" inert={open} style={timing(0)}>
-        <div>
-          <button type="button" aria-expanded={false} aria-label={label}
-            onClick={() => { arrow.current?.focus({ preventScroll: true }); toggle(); }}
-            className="thread-fork flex h-9 w-full cursor-pointer items-center gap-2 pr-2 text-xs text-slate-500 dark:text-muted">
-            {children.slice(0, pageSize).map(t => <ChildStatus key={t.id} t={t} icon />)}
-            {children.length > pageSize && <span className="ml-auto">+{children.length - pageSize}</span>}
-          </button>
-        </div>
-      </div>
-      <ul className="thread-children" inert={!open}
-        onAnimationEnd={e => {
-          // The top row is the last one to collapse.
-          if (!open && e.animationName === "thread-collapse" && e.target === e.currentTarget.firstElementChild) setClosing(0);
-        }}>
-        {children.slice(0, page.visible).map((t, i) => (
-          <li key={t.id} style={timing(i)}>
-            <div className="thread-fork">{row(t, true)}</div>
+    {children.length > 0 && <div className="thread-stack" data-open={open}>
+      {/* The first five logos stay mounted as the strip unfolds into rows. */}
+      <ul inert={!open} onTransitionEnd={e => {
+        if (!open && e.propertyName === "height" && e.target === e.currentTarget.firstElementChild) setClosing(0);
+      }}>
+        {children.slice(0, Math.max(pageSize, page.visible)).map((t, i) => (
+          <li key={t.id} style={timing(i)} className="thread-entry">
+            <span className="thread-logo" aria-hidden="true"><ChildStatus t={t} icon /></span>
+            {i < page.visible && <div className="thread-fork">{row(t, true)}</div>}
           </li>
         ))}
-        {page.more > 0 && <li style={timing(page.visible)}>
+        {page.more > 0 && <li style={timing(page.visible)} className="thread-entry thread-more">
           <div className="thread-fork">
             <button type="button" className="h-9 w-full cursor-pointer text-left text-xs text-slate-500 dark:text-muted"
               onClick={() => setLimit(visible + page.more)}>Mostrar {page.more} más</button>
           </div>
         </li>}
       </ul>
-    </>}
+      {!open && <button type="button" aria-expanded={false} aria-label={label}
+        onClick={() => { arrow.current?.focus({ preventScroll: true }); toggle(); }}
+        className="thread-fork inset-x-0 top-0 flex h-9 w-full cursor-pointer items-center justify-end pr-2 text-xs text-slate-500 dark:text-muted">
+        {children.length > pageSize && <span>+{children.length - pageSize}</span>}
+      </button>}
+    </div>}
   </li>;
 }

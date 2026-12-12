@@ -375,10 +375,10 @@ function ThreadRow({ t, project, refs, env, listVisible, hasDraft, child, disclo
   </>;
   const body = child ? (
     <span className="flex h-7 min-w-0 items-center gap-1.5">
-      <ChildStatus t={t} />
+      <span className="sr-only">{t.model || t.provider}</span>
       <span title={t.title} className={`min-w-0 flex-1 truncate text-[0.8125rem] ${unread ? "font-semibold" : ""}`}>{t.title || "Hilo"}</span>
-      <span aria-label={t.model || t.provider} role="img" className={hasDraft ? "mr-6" : "group-hover/row:invisible group-focus-within/row:invisible"}>
-        <ProviderIcon driver={t.provider} model={t.model} compact />
+      <span className={hasDraft ? "mr-6" : "group-hover/row:invisible group-focus-within/row:invisible"}>
+        <ChildStatus t={t} />
       </span>
     </span>
   ) : <>
@@ -402,7 +402,7 @@ function ThreadRow({ t, project, refs, env, listVisible, hasDraft, child, disclo
           {icons}
         </span>}
   </>;
-  const padding = child ? "px-1.5" : disclosure ? "pl-9 pr-3 py-2.5" : "px-3 py-2.5";
+  const padding = child ? "pl-7 pr-1.5" : disclosure ? "pl-9 pr-3 py-2.5" : "px-3 py-2.5";
   const cardTone = hasDraft
     ? "bg-amber-100/90 group-hover/row:bg-amber-200/80 [&.active]:bg-amber-200 dark:bg-amber-500/20 dark:group-hover/row:bg-amber-500/30 dark:[&.active]:bg-amber-500/35"
     : "group-hover/row:bg-slate-100 dark:group-hover/row:bg-raised/60 [&.active]:bg-slate-200 dark:[&.active]:bg-raised";

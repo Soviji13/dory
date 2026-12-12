@@ -22,33 +22,64 @@
 }
 .thread-fork::after { bottom: 0; }
 .thread-fork[aria-expanded=false]::after, li:last-child > .thread-fork::after { display: none; }
-.thread-reveal {
-  display: grid;
-  grid-template-rows: 1fr;
+.thread-stack { position: relative; overflow: clip; }
+.thread-stack > button.thread-fork { position: absolute; z-index: 2; }
+.thread-entry { position: relative; height: 1.75rem; }
+.thread-more { height: 2.25rem; }
+.thread-entry > .thread-fork { height: 100%; overflow: clip; }
+.thread-logo {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  left: 2.5rem;
+  top: 0;
+  transform: translate(.25rem, .25rem) scale(.8);
 }
-.thread-reveal[inert] {
-  grid-template-rows: 0fr;
-  opacity: 0;
+.thread-logo > span { display: block; }
+.thread-dot { opacity: 0; }
+.thread-stack[data-open=false] .thread-entry { height: 0; }
+.thread-stack[data-open=false] .thread-entry:first-child { height: 2.25rem; }
+.thread-stack[data-open=false] .thread-logo {
+  transform: translate(var(--offset), -1.75rem);
 }
-.thread-reveal > * { min-height: 0; overflow: clip; }
+.thread-stack[data-open=false] li:first-child .thread-logo {
+  transform: translate(0, .5rem);
+}
+.thread-stack[data-open=false] .thread-dot { opacity: 1; }
+.thread-stack[data-open=false] li:nth-child(n+6) .thread-logo,
+.thread-stack[data-open=false] .thread-entry > .thread-fork { opacity: 0; }
+
 @media (prefers-reduced-motion: no-preference) {
-  .thread-reveal {
-    transition: grid-template-rows 160ms ease, opacity 140ms ease;
-    transition-delay: var(--delay);
+  .thread-entry {
+    --motion: 300ms cubic-bezier(.22,.75,.22,1) var(--delay);
+    transition: height var(--motion);
   }
-  .thread-children > li {
-    display: grid;
-    grid-template-rows: 1fr;
-    animation: thread-expand 180ms ease-out var(--delay) backwards;
+  .thread-logo { transition: transform var(--motion), opacity 150ms var(--delay); }
+  .thread-dot { transition: opacity 160ms var(--delay); }
+  .thread-entry > .thread-fork {
+    transition: opacity 160ms ease-out calc(var(--delay) + 115ms);
+    @starting-style { opacity: 0; }
   }
-  .thread-children > li > .thread-fork { min-height: 0; overflow: clip; }
-  .thread-children[inert] > li {
-    animation: thread-collapse 160ms ease-in var(--delay) both;
+  .thread-entry .group\/row {
+    transition: clip-path 200ms ease-out calc(var(--delay) + 100ms);
+    clip-path: inset(0);
+    @starting-style { clip-path: inset(0 100% 0 0); }
   }
-  @keyframes thread-expand {
-    from { grid-template-rows: 0fr; opacity: 0; }
+  .thread-stack[data-open=false] .group\/row {
+    clip-path: inset(0 100% 0 0);
+    transition: clip-path 140ms ease-in var(--delay);
   }
-  @keyframes thread-collapse {
-    to { grid-template-rows: 0fr; opacity: 0; }
+  .thread-stack > button.thread-fork {
+    transition: opacity 120ms ease-out;
+    @starting-style { opacity: 0; }
+  }
+  .thread-stack[data-open=false] .thread-entry > .thread-fork {
+    transition: opacity 120ms ease-in var(--delay);
+  }
+  li.thread-entry:nth-child(n+6) {
+    @starting-style { height: 0; }
+  }
+  li.thread-entry:nth-child(n+6) .thread-logo {
+    @starting-style { opacity: 0; }
   }
 }
