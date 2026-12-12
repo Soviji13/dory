@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject, type MouseEvent, type WheelEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject, type MouseEvent, type PointerEvent, type WheelEvent } from "react";
 import { ArrowClockwise, ArrowLeft, ArrowRight, Browser, HandPointing, Plus, Robot, X } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { req } from "../../api/client";
@@ -93,7 +93,7 @@ function viewBox(el: HTMLElement) {
   return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
 }
 
-export function BrowserPanel({ threadId, remote, compact = false }: { threadId: string; remote: boolean; compact?: boolean }) {
+export function BrowserPanel({ threadId, remote, keyboard, compact = false }: { keyboard: RefObject<HTMLTextAreaElement | null>; threadId: string; remote: boolean; compact?: boolean }) {
   const qc = useQueryClient();
   const [state, setState] = useState<BrowserState>({ tabs: [], user_control: false });
   const [preview, setPreview] = useState<{ tab: string; src: string; w: number; h: number } | null>(null);
@@ -387,7 +387,7 @@ export function BrowserPanel({ threadId, remote, compact = false }: { threadId: 
           ) : null
         ) : (
           <>
-            <Screencast tab={active.id} frame={activeFrame} send={send} disabled={zoneComment} />
+            <Screencast key={active.id} keyboard={keyboard} tab={active.id} frame={activeFrame} send={send} disabled={zoneComment} />
             <ZoneCommentLayer
               active={zoneComment}
               contentSize={activeFrame ? { w: activeFrame.w, h: activeFrame.h } : undefined}
@@ -450,7 +450,7 @@ const buttons = ["left", "middle", "right"] as const;
 const mods = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
 
 // Screencast draws the node's page and sends the user's input back.
-function Screencast({ tab, frame, send, disabled = false }: { tab: string; frame: Frame | null; send: (m: Record<string, unknown>) => void; disabled?: boolean }) {
+function Screencast({ tab, frame, send, keyboard, disabled = false }: { keyboard: RefObject<HTMLTextAreaElement | null>; tab: string; frame: Frame | null; send: (m: Record<string, unknown>) => void; disabled?: boolean }) {
   const img = useRef<HTMLImageElement>(null);
   const lastMove = useRef(0);
   const point = (e: { clientX: number; clientY: number }) => {
@@ -465,7 +465,7 @@ function Screencast({ tab, frame, send, disabled = false }: { tab: string; frame
     const p = point(e);
     if (!p) return;
     if (type === "mouseMoved") { const n = Date.now(); if (n - lastMove.current < 40) return; lastMove.current = n; }
-    if (type === "mousePressed") (e.currentTarget as HTMLElement).focus();
+    if (type === "mousePressed") e.currentTarget.parentElement?.focus({ preventScroll: true });
     input("Input.dispatchMouseEvent", { type, ...p, button: type === "mouseMoved" ? "none" : buttons[e.button] ?? "left", clickCount: type === "mouseMoved" ? 0 : Math.max(1, e.detail), modifiers: mods(e) });
   };
   const onWheel = (e: WheelEvent) => { if (disabled) return; const p = point(e); if (p) input("Input.dispatchMouseEvent", { type: "mouseWheel", ...p, deltaX: e.deltaX, deltaY: e.deltaY, modifiers: mods(e) }); };
@@ -475,10 +475,61 @@ function Screencast({ tab, frame, send, disabled = false }: { tab: string; frame
     const text = type === "keyDown" && e.key.length === 1 && !e.ctrlKey && !e.metaKey ? e.key : e.key === "Enter" && type === "keyDown" ? "\r" : undefined;
     input("Input.dispatchKeyEvent", { type: text ? "keyDown" : type === "keyDown" ? "rawKeyDown" : "keyUp", key: e.key, code: e.code, windowsVirtualKeyCode: e.keyCode, text, modifiers: mods(e) });
   };
+  const touch = useRef<{ id: number; x: number; y: number; scrolling: boolean } | null>(null);
+  const onTouch = (e: PointerEvent<HTMLImageElement>) => {
+    if (disabled || e.pointerType === "mouse" || !e.isPrimary) return;
+    const p = point(e);
+    if (!p) return;
+    if (e.type === "pointerdown") {
+      // Suppress compatibility mouse events so a tap produces a single click.
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      touch.current = { id: e.pointerId, ...p, scrolling: false };
+      return;
+    }
+    const start = touch.current;
+    if (!start || start.id !== e.pointerId) return;
+    const dx = start.x - p.x, dy = start.y - p.y;
+    if (start.scrolling || Math.hypot(dx, dy) > 7) {
+      input("Input.dispatchMouseEvent", { type: "mouseWheel", ...p, deltaX: dx, deltaY: dy });
+      touch.current = { id: start.id, ...p, scrolling: true };
+    } else if (e.type === "pointerup") {
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        input("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 });
+      }
+    }
+    if (e.type === "pointerup") touch.current = null;
+  };
+
+  // A real editable element is needed for mobile keyboards. Keep a sentinel so
+  // Backspace produces an input event even after the last edit was forwarded.
+  const keyPress = (key: "Backspace" | "Enter") => {
+    const params = { key, code: key, windowsVirtualKeyCode: key === "Enter" ? 13 : 8 };
+    input("Input.dispatchKeyEvent", key === "Enter" ? { ...params, type: "keyDown", text: "\r" } : { ...params, type: "rawKeyDown" });
+    input("Input.dispatchKeyEvent", { ...params, type: "keyUp" });
+  };
+  const flush = (field: HTMLTextAreaElement) => {
+    const value = field.value;
+    field.value = "\u200b";
+    if (disabled || !frame) return;
+    const text = value.replace(/^\u200b/, "");
+    if (!value) keyPress("Backspace");
+    else if (text === "\n") keyPress("Enter");
+    else if (text) input("Input.insertText", { text });
+  };
   if (!frame) return <div className="grid h-full place-items-center text-sm text-slate-500 dark:text-muted">Cargando la página…</div>;
   return (
-    <div data-panel-focus tabIndex={0} className="grid h-full place-items-center outline-none" onKeyDown={onKey("keyDown")} onKeyUp={onKey("keyUp")} onContextMenu={(e) => e.preventDefault()}>
-      <img ref={img} src={frame.src} alt="" draggable={false} className="max-h-full max-w-full select-none object-contain"
+    <div data-no-swipe data-panel-focus tabIndex={0} className="relative flex h-full items-center justify-center overflow-hidden outline-none"
+      onKeyDown={onKey("keyDown")} onKeyUp={onKey("keyUp")} onContextMenu={(e) => e.preventDefault()}>
+      <textarea ref={keyboard} tabIndex={-1} aria-label="Escribir en el navegador remoto" defaultValue={"\u200b"}
+        className="pointer-events-none absolute left-0 top-0 size-px resize-none opacity-0" disabled={disabled}
+        autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+        onFocus={(e) => e.currentTarget.setSelectionRange(1, 1)}
+        onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}
+        onInput={(e) => { if (!(e.nativeEvent as InputEvent).isComposing) flush(e.currentTarget); }}
+        onCompositionEnd={(e) => flush(e.currentTarget)} />
+      <img ref={img} src={frame.src} alt="" draggable={false} className="max-h-full max-w-full shrink-0 touch-none select-none"
+        onPointerDown={onTouch} onPointerMove={onTouch} onPointerUp={onTouch} onPointerCancel={() => { touch.current = null; }}
         onMouseDown={onMouse("mousePressed")} onMouseUp={onMouse("mouseReleased")} onMouseMove={onMouse("mouseMoved")} onWheel={onWheel} />
     </div>
   );
