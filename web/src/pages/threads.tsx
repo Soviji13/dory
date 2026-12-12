@@ -241,10 +241,11 @@ function ThreadSection({ title, count, open, onOpenChange, tone = "text-slate-50
   children: ReactNode;
 }) {
   return (
-    <section className="mt-2 border-t border-slate-200/70 pt-2 first:mt-0 first:border-t-0 first:pt-0 dark:border-border/70">
+    <section className="mt-4 first:mt-0">
       <button type="button" onClick={() => onOpenChange(!open)} aria-expanded={open}
         className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-medium uppercase tracking-wider transition-colors hover:bg-slate-100 dark:hover:bg-raised ${tone}`}>
-        <span className="mr-auto">{title}</span>
+        <span>{title}</span>
+        <span aria-hidden="true" className="flex-1 border-t border-slate-200/70 dark:border-border/70" />
         {count !== undefined && <span className="text-[0.625rem] leading-none tabular-nums opacity-75">{count}</span>}
         <CaretRight weight="bold" className={`size-3 shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
       </button>
