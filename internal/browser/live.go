@@ -21,6 +21,11 @@ type Client struct {
 	desktop bool
 	wmu     sync.Mutex
 	ctx     context.Context
+	// visible and visibleTab say whether the desktop client shows a native
+	// view right now and which tab it is; both are guarded by m.mu. A parked
+	// or zero-size view is not visible.
+	visible    bool
+	visibleTab string
 }
 
 type clientMessage struct {
@@ -30,6 +35,7 @@ type clientMessage struct {
 	To      string          `json:"to"`
 	New     bool            `json:"new"`
 	On      bool            `json:"on"`
+	Visible *bool           `json:"visible,omitempty"`
 	Width   int             `json:"width"`
 	Height  int             `json:"height"`
 	Scale   float64         `json:"scale"`
@@ -87,6 +93,8 @@ func (m *Manager) Serve(ctx context.Context, ws *websocket.Conn, threadID string
 func (m *Manager) leave(c *Client) {
 	m.mu.Lock()
 	delete(m.threadLocked(c.thread).clients, c)
+	c.visible = false
+	c.visibleTab = ""
 	var detached []*page
 	for id, p := range m.live {
 		if dt, ok := p.target.(*desktopTarget); ok && dt.c == c {
@@ -133,6 +141,9 @@ func (m *Manager) handle(c *Client, msg clientMessage) {
 			}
 		}
 	case "view":
+		if c.desktop {
+			m.markVisible(c, msg.Tab, msg.Width, msg.Height)
+		}
 		go func() {
 			var err error
 			if c.desktop {
@@ -144,11 +155,23 @@ func (m *Manager) handle(c *Client, msg clientMessage) {
 				c.fail(err)
 			}
 		}()
+	case "visibility":
+		m.mu.Lock()
+		if msg.Visible != nil && *msg.Visible && msg.Width > 0 && msg.Height > 0 {
+			c.visible = true
+			c.visibleTab = msg.Tab
+		} else {
+			c.visible = false
+			c.visibleTab = ""
+		}
+		m.mu.Unlock()
 	case "hide":
 		// A hidden native view stays parked in the client with its page;
 		// it goes back to the node when its tab closes or the client leaves.
+		m.markVisible(c, "", 0, 0)
 		m.stopCast(c)
 	case "release":
+		m.markVisible(c, "", 0, 0)
 		m.detachDesktop(c, msg.Tab)
 	case "open":
 		go func() {
@@ -197,6 +220,40 @@ func (m *Manager) handle(c *Client, msg clientMessage) {
 		defer cancel()
 		p.target.Call(inputCtx, msg.Method, msg.Params)
 	}
+}
+
+// markVisible records whether a client shows a real native view: a parked
+// view or one with no size shows nothing.
+func (m *Manager) markVisible(c *Client, tab string, width, height int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if width > 0 && height > 0 {
+		c.visible = true
+		c.visibleTab = tab
+		return
+	}
+	c.visible = false
+	c.visibleTab = ""
+}
+
+// visibleDesktopTab returns the tab a desktop client of the thread shows in a
+// native view right now, if any.
+func (m *Manager) visibleDesktopTab(threadID string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for c := range m.threadLocked(threadID).clients {
+		if !c.desktop || !c.visible || c.visibleTab == "" {
+			continue
+		}
+		p := m.live[c.visibleTab]
+		if p == nil {
+			continue
+		}
+		if dt, ok := p.target.(*desktopTarget); ok && dt.c == c {
+			return c.visibleTab, true
+		}
+	}
+	return "", false
 }
 
 // userNavigate moves a tab for the user; it is never refused.

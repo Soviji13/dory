@@ -346,15 +346,16 @@ function browserView(tab, target) {
   if (v) return v;
   browserSession();
   const view = new WebContentsView({ webPreferences: { partition: "persist:dory-browser", sandbox: true, contextIsolation: true, nodeIntegration: false } });
-  v = { view };
+  v = { view, visible: false };
   views.set(tab, v);
   const wc = view.webContents;
   attachContextMenu(wc);
   // Popups (sign-in with Google and the like) open as real child windows, so
   // they keep window.opener and can hand the result back to the page. Other
-  // new windows become tabs of the same thread; the page stays here.
+  // new windows become tabs of the same thread; the page stays here. A parked
+  // or zero-size view never opens a window.
   wc.setWindowOpenHandler(({ url: next, disposition, features }) => {
-    if (disposition === "new-window" || features) {
+    if ((disposition === "new-window" || features) && v.visible) {
       return { action: "allow", overrideBrowserWindowOptions: { parent: hasWin() ? win : undefined, width: 520, height: 680, autoHideMenuBar: true } };
     }
     if (hasWin()) win.webContents.send("browser:open", tab, next);
@@ -401,18 +402,22 @@ ipcMain.handle("window:capture", async (e) => {
 ipcMain.handle("browser:show", (e, tab, target, bounds) => {
   if (!fromUI(e)) return;
   const v = browserView(tab, target);
-  v.view.setBounds(rect(bounds));
-  v.view.setVisible(true);
+  const box = rect(bounds);
+  v.view.setBounds(box);
+  v.visible = box.width > 0 && box.height > 0;
+  v.view.setVisible(v.visible);
 });
 ipcMain.handle("browser:bounds", (e, tab, bounds, visible) => {
   const v = fromUI(e) && views.get(tab);
   if (!v) return;
-  v.view.setBounds(rect(bounds));
-  v.view.setVisible(visible !== false);
+  const box = rect(bounds);
+  v.view.setBounds(box);
+  v.visible = visible !== false && box.width > 0 && box.height > 0;
+  v.view.setVisible(v.visible);
 });
 ipcMain.handle("browser:hide", (e, tab) => { if (fromUI(e)) dropView(tab); });
 // park hides a view and keeps its page, so coming back to the tab keeps it as it was.
-ipcMain.handle("browser:park", (e, tab) => { const v = fromUI(e) && views.get(tab); if (v) v.view.setVisible(false); });
+ipcMain.handle("browser:park", (e, tab) => { const v = fromUI(e) && views.get(tab); if (v) { v.visible = false; v.view.setVisible(false); } });
 // focusUI gives the keyboard back to the interface from a page view.
 ipcMain.handle("browser:focus-ui", (e) => { if (fromUI(e)) win.webContents.focus(); });
 // Cookie import: the settings (source browser and auto-import at start) live

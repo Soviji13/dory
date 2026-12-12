@@ -15,6 +15,7 @@ import (
 	"github.com/migueel15/dory/internal/i18n"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -27,7 +28,50 @@ const (
 	maxConsole   = 200
 	// desktopWait is how long a tab waits for the desktop app to show it.
 	desktopWait = 5 * time.Second
+
+	// TargetAuto picks the visible native view, or the node's Chromium when
+	// nobody watches; TargetNative requires a visible native view; and
+	// TargetInternal keeps the page hidden in the node's Chromium.
+	TargetAuto     = "auto"
+	TargetNative   = "native"
+	TargetInternal = "internal"
 )
+
+// errNoNativeView refuses to open a page when the thread has no visible
+// native view to show it.
+var errNoNativeView = errors.New("no hay ninguna vista nativa visible en este hilo: abre el panel de Dory o usa el destino auto o internal")
+
+// OpenOptions is how OpenWithOptions opens a page.
+type OpenOptions struct {
+	URL    string
+	NewTab bool
+	Hidden bool
+	Target string
+	Width  int
+	Height int
+}
+
+// ScreenshotOptions is what ScreenshotWithOptions captures.
+type ScreenshotOptions struct {
+	TabID    string
+	Target   string
+	FullPage bool
+	Width    int
+	Height   int
+}
+
+// normalizeTarget resolves the aliases of a target and rejects the rest.
+func normalizeTarget(target string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(target)) {
+	case "", TargetAuto:
+		return TargetAuto, nil
+	case TargetNative, "desktop":
+		return TargetNative, nil
+	case TargetInternal, "headless", "node":
+		return TargetInternal, nil
+	}
+	return "", fmt.Errorf("destino de navegador desconocido %q: usa auto, native o internal", target)
+}
 
 // ErrUserControl refuses the agent's actions while the user drives the tab.
 var ErrUserControl = apperr.New(apperr.UserControl, "the user took control of the browser: you can read and capture, but not act until they hand it back")
@@ -41,12 +85,15 @@ type Tab struct {
 	Active   bool   `json:"active"`
 	// Backend is where the page runs now: node, desktop, or empty when closed.
 	Backend string `json:"backend"`
+	// Internal marks a page hidden in the node's Chromium, outside the panel.
+	Internal bool `json:"internal,omitempty"`
 }
 
 // State is what the panel draws.
 type State struct {
-	Tabs        []Tab `json:"tabs"`
-	UserControl bool  `json:"user_control"`
+	Tabs         []Tab `json:"tabs"`
+	InternalTabs []Tab `json:"internal_tabs,omitempty"`
+	UserControl  bool  `json:"user_control"`
 }
 
 // Manager owns the browsers of the threads of this node.
@@ -60,11 +107,12 @@ type Manager struct {
 	// with; nil or an unknown id is Google.
 	SearchEngine func() string
 
-	mu      sync.Mutex
-	openMu  sync.Mutex
-	chrome  *chrome
-	live    map[string]*page
-	threads map[string]*thread
+	mu       sync.Mutex
+	openMu   sync.Mutex
+	chrome   *chrome
+	live     map[string]*page
+	internal map[string]*page
+	threads  map[string]*thread
 }
 
 type thread struct {
@@ -82,13 +130,47 @@ type page struct {
 	console     []string
 	viewers     map[*Client]struct{}
 	casting     bool
+	// Internal pages are hidden in the node's Chromium: never a tab of the
+	// user, never active, never announced to the panel.
+	internal bool
+	url      string
+	title    string
+	width    int
+	height   int
+}
+
+// tabState reports the page as a tab of its thread.
+func (p *page) tabState() Tab {
+	return Tab{ID: p.tab, URL: p.url, Title: p.title, Backend: p.backend, Internal: p.internal}
 }
 
 func (m *Manager) init() {
 	if m.live == nil {
 		m.live = map[string]*page{}
+		m.internal = map[string]*page{}
 		m.threads = map[string]*thread{}
 	}
+}
+
+// allLocked lists every live page, shared or internal; m.mu must be held.
+func (m *Manager) allLocked() []*page {
+	out := make([]*page, 0, len(m.live)+len(m.internal))
+	for _, p := range m.live {
+		out = append(out, p)
+	}
+	for _, p := range m.internal {
+		out = append(out, p)
+	}
+	return out
+}
+
+// dropLocked forgets a page; m.mu must be held.
+func (m *Manager) dropLocked(p *page) {
+	if p.internal {
+		delete(m.internal, p.tab)
+		return
+	}
+	delete(m.live, p.tab)
 }
 
 func (m *Manager) threadLocked(id string) *thread {
@@ -125,16 +207,22 @@ func (m *Manager) reap() {
 	m.init()
 	var idle []*page
 	headless := 0
-	for _, p := range m.live {
+	consider := func(p *page) {
 		if p.backend != "node" {
-			continue
+			return
 		}
 		if len(p.viewers) == 0 && time.Since(p.used) > idleTab {
 			idle = append(idle, p)
-			delete(m.live, p.tab)
-			continue
+			m.dropLocked(p)
+			return
 		}
 		headless++
+	}
+	for _, p := range m.live {
+		consider(p)
+	}
+	for _, p := range m.internal {
+		consider(p)
 	}
 	var stop *chrome
 	if headless == 0 && m.chrome != nil {
@@ -143,7 +231,9 @@ func (m *Manager) reap() {
 	m.mu.Unlock()
 	for _, p := range idle {
 		p.target.Close()
-		m.notify(p.thread)
+		if !p.internal {
+			m.notify(p.thread)
+		}
 	}
 	if stop != nil {
 		stop.stop()
@@ -155,8 +245,30 @@ func (m *Manager) State(ctx context.Context, threadID string) (State, error) {
 	tabs, err := m.Tabs(ctx, threadID)
 	m.mu.Lock()
 	uc := m.threadLocked(threadID).userControl
+	internal := m.internalTabsLocked(threadID)
 	m.mu.Unlock()
-	return State{Tabs: tabs, UserControl: uc}, err
+	return State{Tabs: tabs, InternalTabs: internal, UserControl: uc}, err
+}
+
+// internalTabsLocked lists the hidden pages of a thread; m.mu must be held.
+func (m *Manager) internalTabsLocked(threadID string) []Tab {
+	var out []Tab
+	for _, p := range m.internal {
+		if p.thread == threadID {
+			out = append(out, p.tabState())
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// IsInternalTab tells whether tabID is a hidden page of the thread.
+func (m *Manager) IsInternalTab(threadID, tabID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	p := m.internal[tabID]
+	return p != nil && p.thread == threadID
 }
 
 // Tabs lists the tabs of a thread in order.
@@ -216,6 +328,19 @@ func (m *Manager) activate(ctx context.Context, threadID, id string) error {
 }
 
 func (m *Manager) setURL(tabID, url, title string) {
+	m.mu.Lock()
+	m.init()
+	if p := m.internal[tabID]; p != nil {
+		if url != "" {
+			p.url = url
+		}
+		if title != "" {
+			p.title = title
+		}
+		m.mu.Unlock()
+		return
+	}
+	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutShort)
 	defer cancel()
 	var threadID string
@@ -233,14 +358,36 @@ func (m *Manager) setURL(tabID, url, title string) {
 // Open loads url in the active tab, or in a new one when asked or when the
 // thread has none. The page opens in the engine that shows the tab.
 func (m *Manager) Open(ctx context.Context, threadID, url string, newTab bool) (Tab, error) {
-	url = normalizeURL(url)
+	return m.OpenWithOptions(ctx, threadID, OpenOptions{URL: url, NewTab: newTab})
+}
+
+// OpenWithOptions opens a page in the requested target: a hidden page of the
+// node's Chromium, a visible native view, or whichever fits the moment.
+func (m *Manager) OpenWithOptions(ctx context.Context, threadID string, opts OpenOptions) (Tab, error) {
+	target, err := normalizeTarget(opts.Target)
+	if err != nil {
+		return Tab{}, err
+	}
+	switch {
+	case target == TargetInternal || (target == TargetAuto && opts.Hidden):
+		return m.openInternal(ctx, threadID, opts)
+	case target == TargetNative:
+		return m.openNative(ctx, threadID, opts)
+	}
+	return m.openShared(ctx, threadID, opts)
+}
+
+// openShared is the common flow: the active tab, its native view when the
+// panel shows it, or a page of the node's Chromium.
+func (m *Manager) openShared(ctx context.Context, threadID string, opts OpenOptions) (Tab, error) {
+	url := normalizeURL(opts.URL)
 	var t Tab
 	var err error
 	fresh := false
-	if !newTab {
+	if !opts.NewTab {
 		t, err = m.tab(ctx, threadID, "")
 	}
-	if newTab || err != nil {
+	if opts.NewTab || err != nil {
 		if t, err = m.insert(ctx, threadID, url); err != nil {
 			return t, err
 		}
@@ -266,6 +413,80 @@ func (m *Manager) Open(ctx context.Context, threadID, url string, newTab bool) (
 	return m.tab(ctx, threadID, t.ID)
 }
 
+// openNative loads url in the native view the panel shows; without one it
+// refuses instead of opening Chromium behind the user's back.
+func (m *Manager) openNative(ctx context.Context, threadID string, opts OpenOptions) (Tab, error) {
+	p, err := m.nativePage(threadID, "")
+	if err != nil {
+		return Tab{}, err
+	}
+	url := normalizeURL(opts.URL)
+	if err := navigate(ctx, p.target, url); err != nil {
+		return Tab{}, err
+	}
+	return m.tabOf(ctx, p)
+}
+
+// openInternal opens url in a hidden page of the node's Chromium. The page is
+// no tab of the user: it never enters the database, never becomes active and
+// never changes what the panel shows.
+func (m *Manager) openInternal(ctx context.Context, threadID string, opts OpenOptions) (Tab, error) {
+	url := normalizeURL(opts.URL)
+	width, height := 1920, 1080
+	if opts.Width > 0 && opts.Height > 0 {
+		width, height = opts.Width, opts.Height
+	}
+	m.openMu.Lock()
+	defer m.openMu.Unlock()
+	m.mu.Lock()
+	m.init()
+	ch := m.chrome
+	m.mu.Unlock()
+	if ch == nil || !ch.alive() {
+		var err error
+		if ch, err = startChrome(m.Profile, m.browserEvent); err != nil {
+			return Tab{}, err
+		}
+		m.mu.Lock()
+		m.chrome = ch
+		m.mu.Unlock()
+	}
+	id := "int_" + rand.Text()[:10]
+	p := &page{tab: id, thread: threadID, backend: "node", internal: true, url: url,
+		width: width, height: height, used: time.Now(), viewers: map[*Client]struct{}{}}
+	s, err := ch.newPage(ctx, "", "", m.pageEvent(p))
+	if err != nil {
+		return Tab{}, err
+	}
+	p.target, p.targetID = s, s.targetID
+	if err := setupViewport(ctx, p.target, true, width, height); err != nil {
+		s.Close()
+		return Tab{}, err
+	}
+	if url != "" && url != "about:blank" {
+		navigate(ctx, p.target, url)
+	}
+	var title string
+	if evaluate(ctx, p.target, "document.title", &title) == nil {
+		p.title = title
+	}
+	m.adoptLive(p)
+	m.mu.Lock()
+	t := p.tabState()
+	m.mu.Unlock()
+	return t, nil
+}
+
+// tabOf reports the tab of a live page, internal or not.
+func (m *Manager) tabOf(ctx context.Context, p *page) (Tab, error) {
+	if p.internal {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return p.tabState(), nil
+	}
+	return m.tab(ctx, p.thread, p.tab)
+}
+
 // Add creates a tab without loading it; the panel or the agent loads it.
 func (m *Manager) Add(ctx context.Context, threadID, url string) (Tab, error) {
 	t, err := m.insert(ctx, threadID, normalizeURL(url))
@@ -287,8 +508,18 @@ func (m *Manager) Activate(ctx context.Context, threadID, id string) error {
 	return nil
 }
 
-// Close closes a tab (the active one when id is empty).
+// Close closes a tab (the active one when id is empty). Hidden internal
+// pages close without touching the user's tabs or the panel.
 func (m *Manager) Close(ctx context.Context, threadID, id string) error {
+	m.mu.Lock()
+	m.init()
+	if p := m.internal[id]; p != nil && p.thread == threadID {
+		delete(m.internal, id)
+		m.mu.Unlock()
+		p.target.Close()
+		return nil
+	}
+	m.mu.Unlock()
 	t, err := m.tab(ctx, threadID, id)
 	if err != nil {
 		return err
@@ -316,6 +547,19 @@ func (m *Manager) Forget(ctx context.Context, threadID string) {
 	tabs, _ := m.Tabs(ctx, threadID)
 	for _, t := range tabs {
 		m.Close(ctx, threadID, t.ID)
+	}
+	m.mu.Lock()
+	m.init()
+	var hidden []*page
+	for id, p := range m.internal {
+		if p.thread == threadID {
+			delete(m.internal, id)
+			hidden = append(hidden, p)
+		}
+	}
+	m.mu.Unlock()
+	for _, p := range hidden {
+		p.target.Close()
 	}
 }
 
@@ -377,20 +621,16 @@ func (m *Manager) ensure(ctx context.Context, threadID, tabID string) (*page, er
 	return p, nil
 }
 
-// awaitDesktop waits for a desktop panel open on the thread to attach the
-// active tab t. It returns nil when there is no such panel or it does not
-// attach in time.
+// awaitDesktop waits for a desktop panel showing a native view to attach the
+// active tab t. A parked or zero-size view does not count: only a view the
+// user actually sees is worth waiting for.
 func (m *Manager) awaitDesktop(ctx context.Context, threadID string, t Tab) *page {
 	if !t.Active {
 		return nil
 	}
 	deadline := time.Now().Add(desktopWait)
 	for {
-		desktop := false
-		for _, c := range m.clients(threadID) {
-			desktop = desktop || c.desktop
-		}
-		if !desktop {
+		if !m.hasVisibleDesktop(threadID) {
 			return nil
 		}
 		m.mu.Lock()
@@ -413,16 +653,34 @@ func (m *Manager) awaitDesktop(ctx context.Context, threadID string, t Tab) *pag
 	}
 }
 
+// hasVisibleDesktop tells whether a desktop client of the thread shows a
+// native view right now.
+func (m *Manager) hasVisibleDesktop(threadID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for c := range m.threadLocked(threadID).clients {
+		if c.desktop && c.visible {
+			return true
+		}
+	}
+	return false
+}
+
 // adoptLive registers a live page, closing the least used headless pages
-// over the limit.
+// over the limit. Hidden pages stay out of the panel and never notify it.
 func (m *Manager) adoptLive(p *page) {
 	m.mu.Lock()
-	m.live[p.tab] = p
+	m.init()
+	if p.internal {
+		m.internal[p.tab] = p
+	} else {
+		m.live[p.tab] = p
+	}
 	var evict []*page
 	for {
 		n := 0
 		var oldest *page
-		for _, q := range m.live {
+		for _, q := range m.allLocked() {
 			if q.backend != "node" {
 				continue
 			}
@@ -434,14 +692,16 @@ func (m *Manager) adoptLive(p *page) {
 		if n <= maxLive || oldest == nil {
 			break
 		}
-		delete(m.live, oldest.tab)
+		m.dropLocked(oldest)
 		evict = append(evict, oldest)
 	}
 	m.mu.Unlock()
 	for _, q := range evict {
 		q.target.Close()
 	}
-	m.notify(p.thread)
+	if !p.internal {
+		m.notify(p.thread)
+	}
 }
 
 // browserEvent adopts windows opened by a page of the headless browser as
@@ -463,7 +723,7 @@ func (m *Manager) browserEvent(method string, params json.RawMessage) {
 	}
 	m.mu.Lock()
 	var opener *page
-	for _, p := range m.live {
+	for _, p := range m.allLocked() {
 		if p.targetID == ev.TargetInfo.OpenerID {
 			opener = p
 		}
@@ -476,11 +736,28 @@ func (m *Manager) browserEvent(method string, params json.RawMessage) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		if opener.internal {
+			id := "int_" + rand.Text()[:10]
+			width, height := opener.width, opener.height
+			if width <= 0 || height <= 0 {
+				width, height = 1920, 1080
+			}
+			p := &page{tab: id, thread: opener.thread, backend: "node", internal: true,
+				url: ev.TargetInfo.URL, width: width, height: height, used: time.Now(), viewers: map[*Client]struct{}{}}
+			s, err := ch.newPage(ctx, "", ev.TargetInfo.TargetID, m.pageEvent(p))
+			if err != nil {
+				return
+			}
+			p.target, p.targetID = s, s.targetID
+			setupViewport(ctx, p.target, true, width, height)
+			m.adoptLive(p)
+			return
+		}
 		t, err := m.insert(ctx, opener.thread, ev.TargetInfo.URL)
 		if err != nil {
 			return
 		}
-		p := &page{tab: t.ID, thread: opener.thread, backend: "node", used: time.Now(), viewers: map[*Client]struct{}{}}
+		p := &page{tab: t.ID, thread: opener.thread, backend: "node", url: ev.TargetInfo.URL, used: time.Now(), viewers: map[*Client]struct{}{}}
 		s, err := ch.newPage(ctx, "", ev.TargetInfo.TargetID, m.pageEvent(p))
 		if err != nil {
 			return
@@ -571,16 +848,26 @@ func (m *Manager) log(p *page, line string) {
 // setup enables the domains Dory follows on a page; headless pages get a
 // default viewport.
 func setup(ctx context.Context, t Target, headless bool) error {
+	return setupViewport(ctx, t, headless, 1280, 800)
+}
+
+// setupViewport enables the domains Dory follows and, on a headless page,
+// fixes the viewport the page loads with.
+func setupViewport(ctx context.Context, t Target, headless bool, width, height int) error {
 	for _, method := range []string{"Page.enable", "Runtime.enable"} {
 		if _, err := t.Call(ctx, method, nil); err != nil {
 			return err
 		}
 	}
 	if headless {
-		_, err := t.Call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false})
-		return err
+		return setViewport(ctx, t, width, height)
 	}
 	return nil
+}
+
+func setViewport(ctx context.Context, t Target, width, height int) error {
+	_, err := t.Call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false})
+	return err
 }
 
 // SearchEngines maps the id of a search engine to its query URL.

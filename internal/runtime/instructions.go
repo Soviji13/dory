@@ -51,9 +51,12 @@ var instructionSections = []instructionSection{
 	{[]string{"start_service", "list_services", "stop_service"}, `## Long-running processes
 - Start dev servers, databases and watchers with start_service instead of backgrounding them in your shell (&, nohup, setsid, run_in_background). The user sees their ports. Stop them with stop_service.`},
 	{[]string{"browser_open", "browser_tabs", "browser_close"}, `## Browser
-- browser_* is the browser in the thread's side panel, shared with the user. Use it instead of other browser tools or scripted browsers when the user asks for browser work, names a page, or wants to see a mockup.
-- For a requested web screenshot, use browser_open with hidden=true and browser_screenshot with show=true to post it in the thread, even without a desktop.
-- When asked to show a page live, use browser_show for an existing tab or browser_open for a new URL. Leave floating unset for automatic layout per client. Set floating=true for picture-in-picture or false for the side panel. Keep the requested tab open and check it with browser_tabs.
+- The thread's browser is hybrid: a visible native panel shared with the user, and an isolated headless Chromium on the node. Tools that drive a tab accept target: auto (default), native or internal.
+- target "auto" prefers the thread's visible native tab for shared work and falls back to the internal headless Chromium when there is no visible view.
+- For screenshots or background navigation without opening or altering the user's panel, use browser_open with hidden=true (or target "internal") and browser_screenshot with show=true. The internal engine renders 1920x1080 by default; pass width and height (for example 2560x1440) when you need another size.
+- To capture exactly what the user sees in their native panel, use target "native".
+- Desktop and node profiles are separate: if authentication is missing in one engine, say so instead of assuming it; never promise form or session continuity between native and internal.
+- When asked to show a page live, use browser_show for an existing native tab or browser_open without hidden (or with target "native") for a new URL. browser_show refuses internal pages because they are isolated from the native panel. Leave floating unset for automatic layout per client; set floating=true for picture-in-picture or false for the side panel. Keep the requested tab open and check it with browser_tabs.
 - Do not use it unasked to verify your own edits. Close tabs you opened before you reply, unless the user asked for them.`},
 	{[]string{"device_list", "device_open", "device_screenshot"}, `## Devices
 - To drive an Android emulator or device (launch apps, tap, type, swipe, read the screen, screenshots), use the device_* tools so the user can watch it, never adb input, adb shell or scripts that wrap them.

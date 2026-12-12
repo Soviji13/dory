@@ -127,6 +127,7 @@ export function BrowserPanel({ threadId, remote, keyboard, compact = false }: { 
     const b = desktop();
     if (drop || !b?.park) { dropView(current.tab); send({ t: "release", tab: current.tab }); return; }
     parked.current.add(current.tab);
+    send({ t: "visibility", tab: current.tab, visible: false, width: 0, height: 0 });
     void b.park(current.tab);
   };
   const dropAll = () => { releaseView(undefined, true); for (const tab of [...parked.current]) dropView(tab); };
@@ -250,7 +251,13 @@ export function BrowserPanel({ threadId, remote, keyboard, compact = false }: { 
         }
         const visible = panelVisible && (!covered || capture === "pending");
         const key = `${box.x},${box.y},${box.width},${box.height},${visible}`;
-        if (key !== last) { last = key; void b.bounds(attached, box, visible); }
+        if (key !== last) {
+          last = key;
+          void b.bounds(attached, box, visible);
+          // The node separates real visibility from selection and engine: a
+          // parked or zero-size view is not visible even if its tab is active.
+          send({ t: "visibility", tab: attached, visible: visible && box.width > 0 && box.height > 0, width: box.width, height: box.height });
+        }
       }
       raf = requestAnimationFrame(tick);
     };

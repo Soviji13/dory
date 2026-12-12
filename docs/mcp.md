@@ -193,16 +193,18 @@ Cada hilo tiene un navegador propio en su nodo. Las herramientas solo funcionan 
 
 | Herramienta | Qué hace |
 |---|---|
-| `browser_open` | Abre una URL en la pestaña activa o en una nueva (`new_tab`). Con `hidden: true` no cambia la presentación del cliente |
+| `browser_open` | Abre una URL en la pestaña activa o en una nueva (`new_tab`). Con `hidden: true` no cambia la presentación del cliente y usa el motor interno (`target: internal`). Acepta `target` (`auto`, `native` o `internal`) y, para páginas internas, `width` y `height` (1920×1080 por defecto) |
 | `browser_show` | Muestra la pestaña activa o la indicada por `tab_id` sin volver a navegar |
 | `browser_tabs` | Lista las pestañas y cuál está activa |
 | `browser_activate`, `browser_close` | Trae al frente o cierra una pestaña |
 | `browser_navigate` | Va a una URL, o `back`, `forward` o `reload` |
-| `browser_screenshot` | Devuelve una imagen PNG de la vista o de la página entera (`full_page`). Con `show: true` guarda la captura como adjunto visible y descargable en el hilo |
+| `browser_screenshot` | Devuelve una imagen PNG de la vista o de la página entera (`full_page`). Con `show: true` guarda la captura como adjunto visible y descargable en el hilo. Acepta `target` y `width`/`height` para capturar una página interna |
 | `browser_read` | Devuelve URL, título, texto visible y los elementos interactivos con las coordenadas de su centro |
 | `browser_console` | Devuelve los últimos mensajes de consola y excepciones |
 | `browser_click`, `browser_type`, `browser_key`, `browser_scroll` | Actúan por coordenadas o por selector CSS |
 | `browser_resize` | Cambia el tamaño de la vista de una pestaña que corre en el nodo |
+
+El parámetro opcional `target` elige el motor sin cambiar la pestaña activa del usuario. `auto` decide entre la vista nativa y el Chromium del nodo según lo que esté visible; `native` pide la vista nativa del escritorio; `internal` usa una página aislada en el Chromium Headless del nodo, que no aparece ni se activa en la lista de pestañas del usuario. Las páginas internas usan un viewport de 1920×1080 por defecto, o el que indiquen `width` y `height` en `browser_open` y `browser_screenshot`.
 
 Al pedir «muéstramelo», `browser_open` y `browser_show` presentan la página en cada cliente que tenga abierto el hilo. Por debajo de 1024 px flota sobre el chat y a partir de 1024 px se abre en el panel. Para pedir una vista concreta, el agente puede indicar `floating: true` o `floating: false`. Si nadie está conectado, la orden de presentación no se reproduce al volver.
 
@@ -211,6 +213,13 @@ Para hacerlo manualmente en móvil, abre **Panel lateral → + → Navegador →
 El nodo busca primero `DORY_CHROMIUM` o un navegador instalado. Si falta, descarga Chrome Headless Shell de Google al primer uso y lo reutiliza desde `browser-bin` en el directorio de datos. El servidor necesita conexión para la primera descarga, bibliotecas del sistema compatibles y un usuario que pueda ejecutar Chromium con su aislamiento activo.
 
 Una pestaña corre en el Chromium sin interfaz del nodo, o en una vista nativa de la app de escritorio mientras el usuario la tiene en la pestaña **Navegador** del panel lateral. Mientras el usuario ha tomado el control, las acciones devuelven un error y la lectura y las capturas siguen funcionando.
+
+### Comprobación manual del navegador híbrido
+
+1. **Panel cerrado.** Sin la pestaña **Navegador** abierta, pide `browser_open` con `target: "internal"` y comprueba con `browser_screenshot` que la página se captura en el nodo sin abrir vistas ni pestañas en el cliente.
+2. **Panel abierto con captura interna simultánea.** Abre el panel del hilo, navega en él y pide otra captura con `target: "internal"` sobre otra página: la vista nativa del panel conserva su scroll y su tamaño, y la captura interna no la tapa ni la activa.
+3. **Redimensionado.** Cambia el tamaño del panel o de la ventana flotante: la vista nativa sigue el nuevo recuadro, y al aparcarla con **Ocultar** deja de ser visible (no roba el foco ni reabre ventanas) aunque su pestaña siga seleccionada.
+4. **1080p y 2K.** Pide una página interna con `width: 1920, height: 1080` y otra con `width: 2560, height: 1440`; confirma que cada captura respeta esas dimensiones y que la lista de pestañas del usuario no cambia.
 
 ### Terminales
 
