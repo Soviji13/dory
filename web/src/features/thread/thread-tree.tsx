@@ -71,7 +71,7 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
   const label = `${open ? "Plegar" : "Desplegar"} subagentes de ${parent.title || "Hilo"}`;
   const disclosure = children.length > 0 ? (
     <button type="button" ref={arrow} aria-expanded={open} aria-label={label} onClick={toggle}
-      className={`absolute left-1 z-10 grid size-7 cursor-pointer place-items-center text-slate-500 dark:text-muted ${full ? "top-1.5" : "top-0.5"}`}>
+      className="absolute left-1 top-1/2 z-10 grid size-7 -translate-y-1/2 cursor-pointer place-items-center text-slate-500 dark:text-muted">
       <CaretRight weight="bold" className={`size-3.5 motion-safe:transition-transform motion-safe:duration-200 ${open ? "rotate-90" : ""}`} />
     </button>
   ) : null;
