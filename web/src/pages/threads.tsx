@@ -243,9 +243,9 @@ function ThreadSection({ title, count, open, onOpenChange, tone = "text-slate-50
   return (
     <section className="mt-4 first:mt-0">
       <button type="button" onClick={() => onOpenChange(!open)} aria-expanded={open}
-        className={`relative flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-medium uppercase tracking-wider transition-colors hover:bg-slate-100 dark:hover:bg-raised ${tone}`}>
-        <span className="mr-auto">{title}</span>
-        <span aria-hidden="true" className="absolute inset-x-2 bottom-1 h-px bg-current" />
+        className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-medium uppercase tracking-wider transition-colors hover:bg-slate-100 dark:hover:bg-raised ${tone}`}>
+        <span className="self-baseline">{title}</span>
+        <span aria-hidden="true" className="h-px flex-1 self-baseline bg-current" />
         {count !== undefined && <span className="text-[0.625rem] leading-none tabular-nums opacity-75">{count}</span>}
         <CaretRight weight="bold" className={`size-3 shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
       </button>
