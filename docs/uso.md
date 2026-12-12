@@ -13,6 +13,14 @@ En la pantalla de inicio, el selector **Código / Chat** elige qué tipo de hilo
 
 En **Ajustes → Hilos**, **Modelo para chats** elige el modelo por defecto de los hilos nuevos en modo Chat; si no está configurado se usa el modelo por defecto. Puedes cambiarlo dentro de cada hilo, y los subagentes heredan el modo del hilo que los crea. Ver [ADR-055](adr/adr-055-modo-de-hilo.md).
 
+## Subagentes en el listado de hilos
+
+Cada hilo se cuenta en su propia sección. Si el orquestador trabaja con siete subagentes en marcha y otros tres necesitan ayuda, **Trabajando** cuenta ocho hilos y **Te necesitan** cuenta tres. El orquestador conserva su tarjeta completa en **Trabajando**. En **Te necesitan** solo aparecen su proyecto y título como referencia sobre los tres hijos.
+
+**Te necesitan** abre todos los subagentes pendientes, primero las solicitudes y después los errores. En las demás secciones, pulsa la fila de iconos para ver los cinco primeros hijos y **Mostrar 5 más** para continuar. La flecha a la izquierda del padre permite abrir y cerrar el árbol. El título abre la conversación.
+
+Al desplegar el árbol, la fila de iconos se sustituye por una línea por hijo con su estado, título e icono del modelo. Con el árbol cerrado, cada icono lleva un punto de estado. El amarillo indica una solicitud, el rojo un error, el azul trabajo en curso, el verde un resultado sin leer y el gris un resultado leído o un nodo sin conexión. **+N** indica cuántos iconos quedan fuera de la fila.
+
 ## Cambiar de proveedor en un hilo
 
 Cuando termine el turno, abre el selector de modelos del hilo y elige un modelo en otro proveedor. Al enviar el siguiente mensaje, el proveedor recibe un extracto de la conversación y continúa en el mismo hilo y directorio de trabajo. En conversaciones largas, el extracto prioriza la petición inicial y los mensajes recientes. Vuelve a adjuntar cualquier archivo anterior que el nuevo proveedor necesite. Al elegir otro modelo, se muestra un separador pendiente. Si vuelves al modelo del último turno, el aviso desaparece. Al enviar con el modelo nuevo, el separador se guarda en el historial e indica si se transfirió contexto a otra sesión.

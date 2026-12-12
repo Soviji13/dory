@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
 const sourceFiles = [
+  "src/features/thread/thread-groups.test.ts",
   "src/stack.ts",
   "src/stack.test.ts",
   "src/lib/merge3.ts",
@@ -41,6 +42,7 @@ const sourceFiles = [
 ];
 
 const testFiles = [
+  ".test/features/thread/thread-groups.test.js",
   ".test/stack.test.js",
   ".test/lib/merge3.test.js",
   ".test/lib/turn-changes.test.js",
