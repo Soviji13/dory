@@ -89,9 +89,9 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
             {i < page.visible && <div className="thread-fork">{row(t, true)}</div>}
           </li>
         ))}
-        {page.more > 0 && <li style={timing(page.visible)} className="thread-entry thread-more">
+        {page.more > 0 && <li style={timing(page.visible)} className="thread-entry">
           <div className="thread-fork">
-            <button type="button" className="h-9 w-full cursor-pointer text-left text-xs text-slate-500 dark:text-muted"
+            <button type="button" className="flex h-full w-full cursor-pointer items-center text-left text-xs text-slate-500 dark:text-muted"
               onClick={() => setLimit(visible + page.more)}>Mostrar {page.more} más</button>
           </div>
         </li>}

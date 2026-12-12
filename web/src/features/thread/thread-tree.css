@@ -2,7 +2,6 @@
   position: relative;
   padding-left: 2.5rem;
 }
-.thread-more { --joint: 1.125rem; }
 .dark .thread-stack { --stroke: var(--color-border-strong); }
 .thread-stack::before, .thread-fork::before, .thread-fork::after {
   content: "";
@@ -25,7 +24,6 @@
 .thread-stack { position: relative; overflow: clip; --joint: .875rem; --stroke: var(--color-slate-300); }
 .thread-stack > button { position: absolute; z-index: 2; }
 .thread-entry { position: relative; height: 1.75rem; }
-.thread-more { height: 2.25rem; }
 .thread-entry > .thread-fork { height: 100%; overflow: clip; }
 .thread-logo {
   position: absolute;
@@ -69,19 +67,18 @@
     clip-path: inset(0 100% 0 0);
     transition: clip-path 140ms ease-in var(--delay);
   }
-  /* Clear the branches together before shrinking rows stack their elbows.
-     The model icons and labels keep their individual delays. */
-  .thread-stack[data-open=false] .thread-entry > .thread-fork::before,
-  .thread-stack[data-open=false] .thread-entry > .thread-fork::after {
-    opacity: 0;
-    transition: opacity 70ms ease-out;
+  /* Retract each elbow with its row. The vertical line follows the row height. */
+  .thread-stack[data-open=false] .thread-entry > .thread-fork::before {
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform 150ms ease-in-out var(--delay);
   }
   .thread-stack > button {
     transition: opacity 120ms ease-out 70ms;
     @starting-style { opacity: 0; }
   }
   .thread-stack[data-open=false] .thread-entry > .thread-fork {
-    transition: opacity 120ms ease-in var(--delay);
+    transition: opacity 180ms ease-in-out var(--delay);
   }
   li.thread-entry:nth-child(n+6) {
     @starting-style { height: 0; }
