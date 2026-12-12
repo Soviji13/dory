@@ -98,7 +98,7 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
       </ul>
       {!open && <button type="button" aria-expanded={false} aria-label={label}
         onClick={() => { arrow.current?.focus({ preventScroll: true }); toggle(); }}
-        className="thread-fork inset-x-0 top-0 flex h-9 w-full cursor-pointer items-center justify-end pr-2 text-xs text-slate-500 dark:text-muted">
+        className="inset-x-0 top-0 flex h-9 pb-2 w-full cursor-pointer items-center justify-end pr-2 text-xs text-slate-500 dark:text-muted">
         {children.length > pageSize && <span>+{children.length - pageSize}</span>}
       </button>}
     </div>}

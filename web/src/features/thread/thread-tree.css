@@ -1,12 +1,10 @@
 .thread-fork {
   position: relative;
   padding-left: 2.5rem;
-  --joint: 1.125rem;
-  --stroke: var(--color-slate-300);
 }
-.thread-fork:has(> .group\/row) { --joint: .875rem; }
-.dark .thread-fork { --stroke: var(--color-border-strong); }
-.thread-fork::before, .thread-fork::after {
+.thread-more { --joint: 1.125rem; }
+.dark .thread-stack { --stroke: var(--color-border-strong); }
+.thread-stack::before, .thread-fork::before, .thread-fork::after {
   content: "";
   position: absolute;
   pointer-events: none;
@@ -14,16 +12,18 @@
   top: 0;
   border-left: 1px solid var(--stroke);
 }
-.thread-fork::before {
+.thread-stack::before, .thread-fork::before {
   width: 1.125rem;
   height: var(--joint);
   border-bottom: 1px solid var(--stroke);
   border-bottom-left-radius: .625rem;
 }
 .thread-fork::after { bottom: 0; }
-.thread-fork[aria-expanded=false]::after, li:last-child > .thread-fork::after { display: none; }
-.thread-stack { position: relative; overflow: clip; }
-.thread-stack > button.thread-fork { position: absolute; z-index: 2; }
+/* The first elbow belongs to the stack and never fades with either view. */
+.thread-entry:first-child > .thread-fork::before,
+.thread-entry:last-child > .thread-fork::after { display: none; }
+.thread-stack { position: relative; overflow: clip; --joint: .875rem; --stroke: var(--color-slate-300); }
+.thread-stack > button { position: absolute; z-index: 2; }
 .thread-entry { position: relative; height: 1.75rem; }
 .thread-more { height: 2.25rem; }
 .thread-entry > .thread-fork { height: 100%; overflow: clip; }
@@ -33,17 +33,17 @@
   z-index: 1;
   left: 2.5rem;
   top: 0;
-  transform: translate(.25rem, .25rem) scale(.8);
+  transform: translate(.25rem, calc(var(--joint) - .625rem)) scale(.8);
 }
 .thread-logo > span { display: block; }
 .thread-dot { opacity: 0; }
 .thread-stack[data-open=false] .thread-entry { height: 0; }
 .thread-stack[data-open=false] .thread-entry:first-child { height: 2.25rem; }
 .thread-stack[data-open=false] .thread-logo {
-  transform: translate(var(--offset), -1.75rem);
+  transform: translate(var(--offset), calc(var(--joint) - 2.25rem - .625rem));
 }
 .thread-stack[data-open=false] li:first-child .thread-logo {
-  transform: translate(0, .5rem);
+  transform: translate(0, calc(var(--joint) - .625rem));
 }
 .thread-stack[data-open=false] .thread-dot { opacity: 1; }
 .thread-stack[data-open=false] li:nth-child(n+6) .thread-logo,
@@ -76,7 +76,7 @@
     opacity: 0;
     transition: opacity 70ms ease-out;
   }
-  .thread-stack > button.thread-fork {
+  .thread-stack > button {
     transition: opacity 120ms ease-out 70ms;
     @starting-style { opacity: 0; }
   }
