@@ -22,14 +22,20 @@ li.thread-fork:has(> .group\/row) { --joint: .875rem; }
 }
 .thread-fork::after { bottom: 0; }
 .thread-fork[aria-expanded=false]::after, li.thread-fork:last-child::after { display: none; }
+.thread-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.thread-reveal[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.thread-reveal > * { min-height: 0; overflow: clip; }
 @media (prefers-reduced-motion: no-preference) {
-  .thread-children {
-    display: grid;
-    grid-template-rows: 1fr;
-    transition: grid-template-rows 220ms ease;
-    @starting-style { grid-template-rows: 0fr; }
+  .thread-reveal {
+    transition: grid-template-rows 260ms cubic-bezier(.22, 1, .36, 1), opacity 150ms ease-out 60ms;
   }
-  .thread-children > ul { min-height: 0; overflow: clip; }
+  .thread-reveal[inert] { transition: grid-template-rows 260ms cubic-bezier(.22, 1, .36, 1), opacity 110ms ease-in; }
   .thread-children > ul > li {
     animation: thread-appear 150ms ease backwards;
     animation-delay: var(--delay, 0ms);

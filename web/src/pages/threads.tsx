@@ -159,7 +159,7 @@ export function Threads() {
     return <ThreadTree key={key} group={group} measure={measure} index={index}
       project={projectOf(group.parent.project_id)} attention={section === "needsYou"}
       limit={limits[key]} setLimit={n => setLimits(prev => ({ ...prev, [key]: n }))}
-      row={(t, child) => <ThreadRow t={t} child={child} project={projectOf(t.project_id)}
+      row={(t, child, disclosure) => <ThreadRow disclosure={disclosure} t={t} child={child} project={projectOf(t.project_id)}
         refs={refsOf(t.task_id)} env={envOf(t.node_id)} listVisible={!folded}
         hasDraft={t.id !== threadId && drafts.has(t.id) && !t.archived_at} />} />;
   };
@@ -363,7 +363,7 @@ function NewThreadDraftRow({ draft, project, env }: { draft: NewThreadDraft; pro
 }
 
 // ThreadRow is one thread of the side list; right click opens its actions.
-function ThreadRow({ t, project, refs, env, listVisible, hasDraft, child }: { t: Thread; project?: Project; refs: GhRef[]; env: { name: string; icon?: string; os?: string }; listVisible: boolean; hasDraft: boolean; child: boolean }) {
+function ThreadRow({ t, project, refs, env, listVisible, hasDraft, child, disclosure }: { disclosure?: ReactNode; t: Thread; project?: Project; refs: GhRef[]; env: { name: string; icon?: string; os?: string }; listVisible: boolean; hasDraft: boolean; child: boolean }) {
   const menu = useThreadMenu(t);
   const offline = t.state_stale;
   const unread = t.unread;
@@ -402,16 +402,18 @@ function ThreadRow({ t, project, refs, env, listVisible, hasDraft, child }: { t:
           {icons}
         </span>}
   </>;
+  const padding = child ? "px-1.5" : disclosure ? "pl-9 pr-3 py-2.5" : "px-3 py-2.5";
   const cardTone = hasDraft
     ? "bg-amber-100/90 group-hover/row:bg-amber-200/80 [&.active]:bg-amber-200 dark:bg-amber-500/20 dark:group-hover/row:bg-amber-500/30 dark:[&.active]:bg-amber-500/35"
     : "group-hover/row:bg-slate-100 dark:group-hover/row:bg-raised/60 [&.active]:bg-slate-200 dark:[&.active]:bg-raised";
   return (
     <div className={`group/row relative ${child ? "[&>button]:top-0.5 [&>button]:right-0.5" : ""}`}>
+      {disclosure}
       {/* A thread whose node is offline stays listed but cannot be opened. */}
       {offline ? <div aria-disabled title={`${env.name} no está conectado: este hilo no se puede abrir ahora`} onContextMenu={menu.open}
-        className={`flex min-w-0 cursor-not-allowed flex-col gap-0.5 rounded-lg ${child ? "px-1.5" : "px-3 py-2.5"} opacity-50 ${hasDraft ? "bg-amber-100/90 dark:bg-amber-500/20" : ""}`}>{body}</div>
+        className={`flex min-w-0 cursor-not-allowed flex-col gap-0.5 rounded-lg ${padding} opacity-50 ${hasDraft ? "bg-amber-100/90 dark:bg-amber-500/20" : ""}`}>{body}</div>
       : <Link to="/threads/$threadId" params={{ threadId: t.id }} onContextMenu={menu.open}
-        className={`group flex min-w-0 flex-col gap-0.5 rounded-lg ${child ? "px-1.5" : "px-3 py-2.5"} transition-colors ${cardTone}`}>{body}</Link>}
+        className={`group flex min-w-0 flex-col gap-0.5 rounded-lg ${padding} transition-colors ${cardTone}`}>{body}</Link>}
       {hasDraft && (
         <button type="button" onClick={() => clearThreadDraft(t.id)} title="Descartar borrador" aria-label="Descartar borrador"
           className="absolute right-1.5 top-1.5 z-10 grid size-6 place-items-center rounded-md text-amber-800/80 transition-colors hover:bg-amber-300/60 hover:text-amber-950 dark:text-amber-200/80 dark:hover:bg-amber-400/25 dark:hover:text-amber-100">

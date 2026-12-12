@@ -1,6 +1,6 @@
 import { CaretRight,ChatCircle,Check,CheckCircle,CircleDashed,CloudSlash,Question,XCircle } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
-import { useRef } from "react";
+import { useRef,useState } from "react";
 import type { CSSProperties,ReactNode } from "react";
 import type { Project,Thread } from "../../api/client";
 import { ModelLogo } from "../../components/model-logo";
@@ -29,7 +29,7 @@ export function ChildStatus({ t, icon = false }: { t: Thread; icon?: boolean }) 
   );
 }
 
-function ParentReference({ t, project }: { t: Thread; project?: Project }) {
+function ParentReference({ t, project, disclosure }: { t: Thread; project?: Project; disclosure: ReactNode }) {
   const chat = threadMode(t) === "chat";
   const label = <>
     {chat ? <ChatCircle className="size-4 shrink-0" /> : <ProjectIcon project={project} className="size-4 shrink-0" />}
@@ -37,49 +37,67 @@ function ParentReference({ t, project }: { t: Thread; project?: Project }) {
     <span className="text-slate-400">/</span>
     <span className="min-w-0 truncate font-medium">{t.title || "Hilo"}</span>
   </>;
-  const style = "flex items-center gap-1.5 px-2.5 pt-1.5 text-[0.8125rem]";
-  return t.state_stale ? <div className={style}>{label}</div> :
-    <Link to="/threads/$threadId" params={{ threadId: t.id }} className={style}>{label}</Link>;
+  const style = "flex h-8 items-center gap-1.5 pl-9 pr-2.5 text-[0.8125rem]";
+  return <div className="relative rounded-lg transition-colors hover:bg-slate-100 dark:hover:bg-raised/60">
+    {disclosure}
+    {t.state_stale ? <div className={style}>{label}</div> :
+      <Link to="/threads/$threadId" params={{ threadId: t.id }} className={style}>{label}</Link>}
+  </div>;
 }
 
 export function ThreadTree({ group, project, attention, limit, setLimit, row, measure, index }: {
   group: ThreadGroup; project?: Project; attention: boolean;
   limit?: number; setLimit: (n: number) => void;
-  row: (t: Thread, child: boolean) => ReactNode;
+  row: (t: Thread, child: boolean, disclosure?: ReactNode) => ReactNode;
   measure?: (el: HTMLElement | null) => void; index?: number;
 }) {
   const { parent, full, children } = group;
-  const { visible, more } = childPage(children.length, attention, limit);
+  const { visible } = childPage(children.length, attention, limit);
   const open = visible > 0;
   const arrow = useRef<HTMLButtonElement>(null);
-  const toggle = () => setLimit(open ? 0 : attention ? Infinity : pageSize);
+  // Keep the current page mounted only until the closing transition finishes.
+  const [closing, setClosing] = useState(0);
+  const page = childPage(children.length, attention, open ? visible : closing);
+  const toggle = () => {
+    setClosing(open && window.matchMedia("(prefers-reduced-motion: no-preference)").matches ? visible : 0);
+    setLimit(open ? 0 : attention ? Infinity : pageSize);
+  };
   const label = `${open ? "Plegar" : "Desplegar"} subagentes de ${parent.title || "Hilo"}`;
+  const disclosure = children.length > 0 ? (
+    <button type="button" ref={arrow} aria-expanded={open} aria-label={label} onClick={toggle}
+      className={`absolute left-1 z-10 grid size-7 cursor-pointer place-items-center text-slate-500 dark:text-muted ${full ? "top-1.5" : "top-0.5"}`}>
+      <CaretRight weight="bold" className={`size-3.5 motion-safe:transition-transform motion-safe:duration-200 ${open ? "rotate-90" : ""}`} />
+    </button>
+  ) : null;
   return <li ref={measure} data-index={index}>
-    <div className={children.length ? "relative pl-8" : undefined}>
-      {children.length > 0 && <button type="button" ref={arrow} aria-expanded={open} aria-label={label}
-        onClick={toggle} className={`absolute left-1 grid size-7 cursor-pointer place-items-center text-slate-500 dark:text-muted ${full ? "top-1.5" : "top-0.5"}`}>
-        <CaretRight weight="bold" className={`size-3.5 ${open ? "rotate-90" : ""}`} />
-      </button>}
-      {full ? row(parent, false) : <ParentReference t={parent} project={project} />}
-    </div>
+    {full ? row(parent, false, disclosure) : <ParentReference t={parent} project={project} disclosure={disclosure} />}
     {children.length > 0 && <>
-      {!open && <button type="button" aria-expanded={false} aria-label={label}
-        onClick={() => { arrow.current?.focus({ preventScroll: true }); toggle(); }}
-        className="thread-fork flex h-9 w-full cursor-pointer items-center gap-2 pr-2 text-xs text-slate-500 dark:text-muted">
-        {children.slice(0, pageSize).map(t => <ChildStatus key={t.id} t={t} icon />)}
-        {children.length > pageSize && <span className="ml-auto">+${children.length - pageSize}</span>}
-      </button>}
-      {open && <div className="thread-children"><ul>
-        {children.slice(0, visible).map((t, i) => (
-          <li key={t.id} className="thread-fork" style={{ "--delay": `${i % pageSize * 20}ms` } as CSSProperties}>
-            {row(t, true)}
-          </li>
-        ))}
-        {more > 0 && <li className="thread-fork">
-          <button type="button" className="h-9 w-full cursor-pointer text-left text-xs text-slate-500 dark:text-muted"
-            onClick={() => setLimit(visible + more)}>Mostrar {more} más</button>
-        </li>}
-      </ul></div>}
+      <div className="thread-reveal" inert={open}>
+        <div>
+          <button type="button" aria-expanded={false} aria-label={label}
+            onClick={() => { arrow.current?.focus({ preventScroll: true }); toggle(); }}
+            className="thread-fork flex h-9 w-full cursor-pointer items-center gap-2 pr-2 text-xs text-slate-500 dark:text-muted">
+            {children.slice(0, pageSize).map(t => <ChildStatus key={t.id} t={t} icon />)}
+            {children.length > pageSize && <span className="ml-auto">+{children.length - pageSize}</span>}
+          </button>
+        </div>
+      </div>
+      <div className="thread-reveal thread-children" inert={!open}
+        onTransitionEnd={e => {
+          if (!open && e.target === e.currentTarget && e.propertyName === "grid-template-rows") setClosing(0);
+        }}>
+        <ul>
+          {children.slice(0, page.visible).map((t, i) => (
+            <li key={t.id} className="thread-fork" style={{ "--delay": `${i % pageSize * 20}ms` } as CSSProperties}>
+              {row(t, true)}
+            </li>
+          ))}
+          {page.more > 0 && <li className="thread-fork">
+            <button type="button" className="h-9 w-full cursor-pointer text-left text-xs text-slate-500 dark:text-muted"
+              onClick={() => setLimit(visible + page.more)}>Mostrar {page.more} más</button>
+          </li>}
+        </ul>
+      </div>
     </>}
   </li>;
 }
