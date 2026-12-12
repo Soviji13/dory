@@ -69,8 +69,15 @@
     clip-path: inset(0 100% 0 0);
     transition: clip-path 140ms ease-in var(--delay);
   }
+  /* Clear the branches together before shrinking rows stack their elbows.
+     The model icons and labels keep their individual delays. */
+  .thread-stack[data-open=false] .thread-entry > .thread-fork::before,
+  .thread-stack[data-open=false] .thread-entry > .thread-fork::after {
+    opacity: 0;
+    transition: opacity 70ms ease-out;
+  }
   .thread-stack > button.thread-fork {
-    transition: opacity 120ms ease-out;
+    transition: opacity 120ms ease-out 70ms;
     @starting-style { opacity: 0; }
   }
   .thread-stack[data-open=false] .thread-entry > .thread-fork {
