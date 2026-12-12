@@ -177,7 +177,7 @@ export function Threads() {
           <ErrorText error={threads.error} />
           {threads.isPending && !threads.data && <p role="status" className="p-3 text-sm text-slate-500 dark:text-muted">Cargando hilos…</p>}
           {(showNewThreadDraft || sections.draftRows.length > 0) && (
-            <ul className="space-y-0.5 pb-1">
+            <ul className="space-y-0.5">
               {showNewThreadDraft && newThreadDraft && (
                 <NewThreadDraftRow draft={newThreadDraft} project={projectOf(newThreadDraft.project || null)} env={envOf(newThreadDraft.node === "local" ? (local ?? "") : newThreadDraft.node)} />
               )}
@@ -208,7 +208,7 @@ export function Threads() {
             ) : <VirtualThreads items={sections.regular} scroller={listScroller} row={(t, measure, index) => <ThreadRow key={t.id} t={t} project={projectOf(t.project_id)} refs={refsOf(t.task_id)} env={envOf(t.node_id)} listVisible={!folded} hasDraft={false} measure={measure} index={index} />} />
           )}
           {threads.isSuccess && !hasAnyActive && <p className="p-3 text-sm text-slate-500 dark:text-muted">No hay hilos activos.</p>}
-          <div className="mt-2 border-t border-slate-200/70 pt-1.5 dark:border-border/70">
+          <div className={sectionDivider}>
             <button type="button" onClick={() => setArchivedOpen((v) => !v)} aria-expanded={archivedOpen}
               className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-medium uppercase tracking-wider text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:text-muted dark:hover:bg-raised dark:hover:text-text-secondary">
               <span>Archivados</span>
@@ -240,9 +240,11 @@ export function Threads() {
 }
 
 // ThreadSection groups threads under a compact header in the sidebar.
+const sectionDivider = "mt-2 border-t border-slate-200/70 pt-2 first:mt-0 first:border-t-0 first:pt-0 dark:border-border/70";
+
 function ThreadSection({ title, count, tone = "text-slate-500 dark:text-muted", list = true, children }: { title: string; count: number; tone?: string; list?: boolean; children: ReactNode }) {
   return (
-    <section className="mb-2 last:mb-0">
+    <section className={sectionDivider}>
       <header className={`flex items-center justify-between px-2 py-1 text-[0.6875rem] font-medium uppercase tracking-wider ${tone}`}>
         <span>{title}</span>
         <span className="tabular-nums text-[0.625rem] opacity-75">{count}</span>
