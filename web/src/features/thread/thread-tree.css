@@ -69,16 +69,20 @@
     clip-path: inset(0 100% 0 0);
     transition: clip-path 140ms ease-in var(--delay), opacity 180ms ease-in-out var(--delay);
   }
+  .thread-stack { --elbow-duration: 110ms; }
   /* The branches withdraw bottom-up while the labels and logos fold top-down. */
   .thread-stack[data-open=false] .thread-fork::before {
     transform-origin: left center;
     transform: scaleX(0);
-    transition: transform 110ms ease-in-out var(--branch-delay), opacity 110ms ease-in var(--branch-delay);
+    transition: transform var(--elbow-duration) ease-in-out var(--branch-delay), opacity var(--elbow-duration) ease-in var(--branch-delay);
   }
   .thread-stack[data-open=false] .thread-fork::after {
     transform-origin: top;
     transform: scaleY(0);
-    transition: transform 110ms ease-in-out var(--branch-delay);
+    /* Start when the next elbow is gone. Each segment ends exactly
+       when the one above starts, so the trunk has one moving tip. */
+    transition: transform var(--branch-step) linear
+      calc(var(--elbow-duration) + var(--branch-delay) - var(--branch-step));
     opacity: 1;
   }
   .thread-stack > button {

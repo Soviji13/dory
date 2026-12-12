@@ -61,9 +61,11 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
   // Bound the whole stagger even when attention shows hundreds of rows.
   const last = page.visible - 1 + Number(page.more > 0);
   const step = Math.min(42, 220 / Math.max(1, last));
+  const branchStep = Math.min(32, 110 / Math.max(1, last));
   const timing = (i: number) => ({
     "--delay": `${i * step}ms`,
-    "--branch-delay": `${Math.max(0, last - i) * Math.min(32, 110 / Math.max(1, last))}ms`,
+    "--branch-step": `${branchStep}ms`,
+    "--branch-delay": `${Math.max(0, last - i) * branchStep}ms`,
     "--offset": `${i * 1.75}rem`,
   } as CSSProperties);
   const toggle = () => {
