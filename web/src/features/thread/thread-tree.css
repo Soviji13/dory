@@ -1,0 +1,39 @@
+.thread-fork {
+  position: relative;
+  padding-left: 2.5rem;
+  --joint: 1.125rem;
+  --stroke: var(--color-slate-300);
+}
+.dark .thread-fork { --stroke: var(--color-border-strong); }
+.thread-fork::before, .thread-fork::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  left: 1.125rem;
+  top: 0;
+  border-left: 1px solid var(--stroke);
+}
+.thread-fork::before {
+  width: 1.125rem;
+  height: var(--joint);
+  border-bottom: 1px solid var(--stroke);
+  border-bottom-left-radius: .625rem;
+}
+.thread-fork::after { bottom: 0; }
+.thread-fork[aria-expanded=false]::after, li.thread-fork:last-child::after { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .thread-children {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 220ms ease;
+    @starting-style { grid-template-rows: 0fr; }
+  }
+  .thread-children > ul { min-height: 0; overflow: clip; }
+  .thread-children > ul > li {
+    animation: thread-appear 150ms ease backwards;
+    animation-delay: var(--delay, 0ms);
+  }
+  @keyframes thread-appear {
+    from { opacity: 0; transform: translateY(-3px); }
+  }
+}
