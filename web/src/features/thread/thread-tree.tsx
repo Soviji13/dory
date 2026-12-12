@@ -63,6 +63,7 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
   const step = Math.min(42, 220 / Math.max(1, last));
   const timing = (i: number) => ({
     "--delay": `${i * step}ms`,
+    "--branch-delay": `${Math.max(0, last - i) * Math.min(32, 110 / Math.max(1, last))}ms`,
     "--offset": `${i * 1.75}rem`,
   } as CSSProperties);
   const toggle = () => {
