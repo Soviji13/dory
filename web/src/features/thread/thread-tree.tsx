@@ -58,6 +58,12 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
   // Keep the current page mounted only until the closing transition finishes.
   const [closing, setClosing] = useState(0);
   const page = childPage(children.length, attention, open ? visible : closing);
+  // Bound the whole stagger even when attention shows hundreds of rows.
+  const last = page.visible - 1 + Number(page.more > 0);
+  const step = Math.min(42, 220 / Math.max(1, last));
+  const timing = (index: number) => ({
+    "--delay": `${(open ? index : last - index) * step}ms`,
+  } as CSSProperties);
   const toggle = () => {
     setClosing(open && window.matchMedia("(prefers-reduced-motion: no-preference)").matches ? visible : 0);
     setLimit(open ? 0 : attention ? Infinity : pageSize);
@@ -72,7 +78,7 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
   return <li ref={measure} data-index={index}>
     {full ? row(parent, false, disclosure) : <ParentReference t={parent} project={project} disclosure={disclosure} />}
     {children.length > 0 && <>
-      <div className="thread-reveal" inert={open}>
+      <div className="thread-reveal" inert={open} style={timing(0)}>
         <div>
           <button type="button" aria-expanded={false} aria-label={label}
             onClick={() => { arrow.current?.focus({ preventScroll: true }); toggle(); }}
@@ -82,22 +88,23 @@ export function ThreadTree({ group, project, attention, limit, setLimit, row, me
           </button>
         </div>
       </div>
-      <div className="thread-reveal thread-children" inert={!open}
-        onTransitionEnd={e => {
-          if (!open && e.target === e.currentTarget && e.propertyName === "grid-template-rows") setClosing(0);
+      <ul className="thread-children" inert={!open}
+        onAnimationEnd={e => {
+          // The top row is the last one to collapse.
+          if (!open && e.animationName === "thread-collapse" && e.target === e.currentTarget.firstElementChild) setClosing(0);
         }}>
-        <ul>
-          {children.slice(0, page.visible).map((t, i) => (
-            <li key={t.id} className="thread-fork" style={{ "--delay": `${i % pageSize * 20}ms` } as CSSProperties}>
-              {row(t, true)}
-            </li>
-          ))}
-          {page.more > 0 && <li className="thread-fork">
+        {children.slice(0, page.visible).map((t, i) => (
+          <li key={t.id} style={timing(i)}>
+            <div className="thread-fork">{row(t, true)}</div>
+          </li>
+        ))}
+        {page.more > 0 && <li style={timing(page.visible)}>
+          <div className="thread-fork">
             <button type="button" className="h-9 w-full cursor-pointer text-left text-xs text-slate-500 dark:text-muted"
               onClick={() => setLimit(visible + page.more)}>Mostrar {page.more} más</button>
-          </li>}
-        </ul>
-      </div>
+          </div>
+        </li>}
+      </ul>
     </>}
   </li>;
 }

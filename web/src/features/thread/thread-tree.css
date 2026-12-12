@@ -4,7 +4,7 @@
   --joint: 1.125rem;
   --stroke: var(--color-slate-300);
 }
-li.thread-fork:has(> .group\/row) { --joint: .875rem; }
+.thread-fork:has(> .group\/row) { --joint: .875rem; }
 .dark .thread-fork { --stroke: var(--color-border-strong); }
 .thread-fork::before, .thread-fork::after {
   content: "";
@@ -21,7 +21,7 @@ li.thread-fork:has(> .group\/row) { --joint: .875rem; }
   border-bottom-left-radius: .625rem;
 }
 .thread-fork::after { bottom: 0; }
-.thread-fork[aria-expanded=false]::after, li.thread-fork:last-child::after { display: none; }
+.thread-fork[aria-expanded=false]::after, li:last-child > .thread-fork::after { display: none; }
 .thread-reveal {
   display: grid;
   grid-template-rows: 1fr;
@@ -33,14 +33,22 @@ li.thread-fork:has(> .group\/row) { --joint: .875rem; }
 .thread-reveal > * { min-height: 0; overflow: clip; }
 @media (prefers-reduced-motion: no-preference) {
   .thread-reveal {
-    transition: grid-template-rows 260ms cubic-bezier(.22, 1, .36, 1), opacity 150ms ease-out 60ms;
+    transition: grid-template-rows 160ms ease, opacity 140ms ease;
+    transition-delay: var(--delay);
   }
-  .thread-reveal[inert] { transition: grid-template-rows 260ms cubic-bezier(.22, 1, .36, 1), opacity 110ms ease-in; }
-  .thread-children > ul > li {
-    animation: thread-appear 150ms ease backwards;
-    animation-delay: var(--delay, 0ms);
+  .thread-children > li {
+    display: grid;
+    grid-template-rows: 1fr;
+    animation: thread-expand 180ms ease-out var(--delay) backwards;
   }
-  @keyframes thread-appear {
-    from { opacity: 0; transform: translateY(-3px); }
+  .thread-children > li > .thread-fork { min-height: 0; overflow: clip; }
+  .thread-children[inert] > li {
+    animation: thread-collapse 160ms ease-in var(--delay) both;
+  }
+  @keyframes thread-expand {
+    from { grid-template-rows: 0fr; opacity: 0; }
+  }
+  @keyframes thread-collapse {
+    to { grid-template-rows: 0fr; opacity: 0; }
   }
 }
