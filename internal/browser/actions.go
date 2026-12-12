@@ -90,6 +90,70 @@ func (m *Manager) act(ctx context.Context, threadID, tabID string) (*page, error
 	return m.use(ctx, threadID, tabID)
 }
 
+// internalPage returns the hidden page tabID of the thread.
+func (m *Manager) internalPage(threadID, tabID string) (*page, error) {
+	if tabID == "" {
+		return nil, errors.New("el destino internal necesita el id de una página interna")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	p := m.internal[tabID]
+	if p == nil || p.thread != threadID {
+		return nil, fmt.Errorf(i18n.Text("browser.no_existe_pestana_este"), tabID)
+	}
+	p.used = time.Now()
+	return p, nil
+}
+
+// nativePage returns the live page of a native view the user actually sees:
+// a parked or zero-size view is not a native destination.
+func (m *Manager) nativePage(threadID, tabID string) (*page, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	for c := range m.threadLocked(threadID).clients {
+		if !c.desktop || !c.visible || c.visibleTab == "" {
+			continue
+		}
+		if tabID != "" && c.visibleTab != tabID {
+			continue
+		}
+		p := m.live[c.visibleTab]
+		if p == nil || p.thread != threadID {
+			continue
+		}
+		if dt, ok := p.target.(*desktopTarget); !ok || dt.c != c {
+			continue
+		}
+		p.used = time.Now()
+		return p, nil
+	}
+	return nil, errNoNativeView
+}
+
+// resolvePage returns the page an action works on. Internal pages are never
+// the user's panel, so the user's control does not block them.
+func (m *Manager) resolvePage(ctx context.Context, threadID, tabID, target string, acting bool) (*page, error) {
+	n, err := normalizeTarget(target)
+	if err != nil {
+		return nil, err
+	}
+	switch n {
+	case TargetInternal:
+		return m.internalPage(threadID, tabID)
+	case TargetNative:
+		return m.nativePage(threadID, tabID)
+	}
+	if p, err := m.internalPage(threadID, tabID); err == nil {
+		return p, nil
+	}
+	if acting {
+		return m.act(ctx, threadID, tabID)
+	}
+	return m.use(ctx, threadID, tabID)
+}
+
 // cursor draws the agent's virtual mouse in the page and moves it to x, y,
 // so whoever watches sees where the agent acts, in either engine.
 func (m *Manager) cursor(ctx context.Context, p *page, x, y float64) {
@@ -120,7 +184,12 @@ const hideCursor = `(() => { const c = document.getElementById("__dory_agent_cur
 
 // Navigate moves the tab to url, or back, forward or reload.
 func (m *Manager) Navigate(ctx context.Context, threadID, tabID, to string) (Tab, error) {
-	p, err := m.act(ctx, threadID, tabID)
+	return m.NavigateWithTarget(ctx, threadID, tabID, TargetAuto, to)
+}
+
+// NavigateWithTarget moves the tab in the requested engine to url.
+func (m *Manager) NavigateWithTarget(ctx context.Context, threadID, tabID, target, to string) (Tab, error) {
+	p, err := m.resolvePage(ctx, threadID, tabID, target, true)
 	if err != nil {
 		return Tab{}, err
 	}
@@ -145,18 +214,41 @@ func (m *Manager) move(ctx context.Context, p *page, to string) (Tab, error) {
 	if err != nil {
 		return Tab{}, err
 	}
-	return m.tab(ctx, p.thread, p.tab)
+	return m.tabOf(ctx, p)
 }
 
 // Screenshot captures the tab as PNG, the visible part or the whole page.
 func (m *Manager) Screenshot(ctx context.Context, threadID, tabID string, fullPage bool) ([]byte, error) {
-	p, err := m.use(ctx, threadID, tabID)
+	return m.ScreenshotWithOptions(ctx, threadID, ScreenshotOptions{TabID: tabID, Target: TargetAuto, FullPage: fullPage})
+}
+
+// ScreenshotWithOptions captures a page. A hidden page of the node's
+// Chromium is laid out at the requested size, or 1920×1080; a native view is
+// captured as the user sees it, never resized.
+func (m *Manager) ScreenshotWithOptions(ctx context.Context, threadID string, opts ScreenshotOptions) ([]byte, error) {
+	target, err := normalizeTarget(opts.Target)
+	if err != nil {
+		return nil, err
+	}
+	p, err := m.resolvePage(ctx, threadID, opts.TabID, target, false)
 	if err != nil {
 		return nil, err
 	}
 	evaluate(ctx, p.target, hideCursor, nil)
+	if p.internal || target == TargetInternal {
+		width, height := p.width, p.height
+		if width <= 0 || height <= 0 {
+			width, height = 1920, 1080
+		}
+		if opts.Width > 0 && opts.Height > 0 {
+			width, height = opts.Width, opts.Height
+		}
+		if err := setViewport(ctx, p.target, width, height); err != nil {
+			return nil, err
+		}
+	}
 	params := map[string]any{"format": "png"}
-	if fullPage {
+	if opts.FullPage {
 		raw, err := p.target.Call(ctx, "Page.getLayoutMetrics", nil)
 		if err != nil {
 			return nil, err
@@ -220,8 +312,13 @@ const readJS = `(() => {
 
 // Read returns the text of the page and the interactive elements in view.
 func (m *Manager) Read(ctx context.Context, threadID, tabID string) (Page, error) {
+	return m.ReadWithTarget(ctx, threadID, tabID, TargetAuto)
+}
+
+// ReadWithTarget reads the page of the requested engine.
+func (m *Manager) ReadWithTarget(ctx context.Context, threadID, tabID, target string) (Page, error) {
 	var out Page
-	p, err := m.use(ctx, threadID, tabID)
+	p, err := m.resolvePage(ctx, threadID, tabID, target, false)
 	if err != nil {
 		return out, err
 	}
@@ -231,7 +328,13 @@ func (m *Manager) Read(ctx context.Context, threadID, tabID string) (Page, error
 
 // Console returns the last console lines of the page.
 func (m *Manager) Console(ctx context.Context, threadID, tabID string) ([]string, error) {
-	p, err := m.use(ctx, threadID, tabID)
+	return m.ConsoleWithTarget(ctx, threadID, tabID, TargetAuto)
+}
+
+// ConsoleWithTarget returns the console lines of the page of the requested
+// engine.
+func (m *Manager) ConsoleWithTarget(ctx context.Context, threadID, tabID, target string) ([]string, error) {
+	p, err := m.resolvePage(ctx, threadID, tabID, target, false)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +372,12 @@ func mouse(ctx context.Context, t Target, kind string, x, y float64, extra map[s
 
 // Click clicks at x, y or on the element that selector matches.
 func (m *Manager) Click(ctx context.Context, threadID, tabID string, x, y float64, selector string, double bool) error {
-	p, err := m.act(ctx, threadID, tabID)
+	return m.ClickWithTarget(ctx, threadID, tabID, TargetAuto, x, y, selector, double)
+}
+
+// ClickWithTarget clicks in the page of the requested engine.
+func (m *Manager) ClickWithTarget(ctx context.Context, threadID, tabID, target string, x, y float64, selector string, double bool) error {
+	p, err := m.resolvePage(ctx, threadID, tabID, target, true)
 	if err != nil {
 		return err
 	}
@@ -300,7 +408,12 @@ func (m *Manager) Click(ctx context.Context, threadID, tabID string, x, y float6
 
 // Type writes text where the focus is, or in the element of selector.
 func (m *Manager) Type(ctx context.Context, threadID, tabID, text, selector string) error {
-	p, err := m.act(ctx, threadID, tabID)
+	return m.TypeWithTarget(ctx, threadID, tabID, TargetAuto, text, selector)
+}
+
+// TypeWithTarget writes text in the page of the requested engine.
+func (m *Manager) TypeWithTarget(ctx context.Context, threadID, tabID, target, text, selector string) error {
+	p, err := m.resolvePage(ctx, threadID, tabID, target, true)
 	if err != nil {
 		return err
 	}
@@ -330,7 +443,12 @@ var keys = map[string]struct {
 
 // Key presses a key with optional modifiers, such as "Enter" or "Control+a".
 func (m *Manager) Key(ctx context.Context, threadID, tabID, combo string) error {
-	p, err := m.act(ctx, threadID, tabID)
+	return m.KeyWithTarget(ctx, threadID, tabID, TargetAuto, combo)
+}
+
+// KeyWithTarget presses a key in the page of the requested engine.
+func (m *Manager) KeyWithTarget(ctx context.Context, threadID, tabID, target, combo string) error {
+	p, err := m.resolvePage(ctx, threadID, tabID, target, true)
 	if err != nil {
 		return err
 	}
@@ -386,7 +504,12 @@ func (m *Manager) Key(ctx context.Context, threadID, tabID, combo string) error 
 
 // Scroll scrolls by dx, dy pixels at x, y (the middle of the view by default).
 func (m *Manager) Scroll(ctx context.Context, threadID, tabID string, x, y, dx, dy float64) error {
-	p, err := m.act(ctx, threadID, tabID)
+	return m.ScrollWithTarget(ctx, threadID, tabID, TargetAuto, x, y, dx, dy)
+}
+
+// ScrollWithTarget scrolls in the page of the requested engine.
+func (m *Manager) ScrollWithTarget(ctx context.Context, threadID, tabID, target string, x, y, dx, dy float64) error {
+	p, err := m.resolvePage(ctx, threadID, tabID, target, true)
 	if err != nil {
 		return err
 	}
@@ -403,7 +526,13 @@ func (m *Manager) Scroll(ctx context.Context, threadID, tabID string, x, y, dx, 
 
 // Resize sets the viewport of a headless page.
 func (m *Manager) Resize(ctx context.Context, threadID, tabID string, width, height int) error {
-	p, err := m.act(ctx, threadID, tabID)
+	return m.ResizeWithTarget(ctx, threadID, tabID, TargetAuto, width, height)
+}
+
+// ResizeWithTarget resizes the headless page of the requested engine; a
+// native view keeps the size of its panel.
+func (m *Manager) ResizeWithTarget(ctx context.Context, threadID, tabID, target string, width, height int) error {
+	p, err := m.resolvePage(ctx, threadID, tabID, target, true)
 	if err != nil {
 		return err
 	}
@@ -413,6 +542,13 @@ func (m *Manager) Resize(ctx context.Context, threadID, tabID string, width, hei
 	if width < 200 || height < 200 || width > 4000 || height > 4000 {
 		return errors.New(i18n.Text("browser.tamano_debe_estar_entre"))
 	}
-	_, err = p.target.Call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false})
-	return err
+	if err := setViewport(ctx, p.target, width, height); err != nil {
+		return err
+	}
+	if p.internal {
+		m.mu.Lock()
+		p.width, p.height = width, height
+		m.mu.Unlock()
+	}
+	return nil
 }
