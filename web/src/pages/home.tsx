@@ -304,7 +304,7 @@ export function NewThread({ onCreated, centered = false, artifact }: { onCreated
     </div>
   );
   const sendButton = (
-    <button type="submit" className={mobile || chat ? mobileSendButton : iconButton} title="Enviar" aria-label="Enviar" disabled={(!dictation.value.trim() && !files.length) || !form.ready || start.isPending}>
+    <button type="submit" className={mobile || chat ? mobileSendButton : iconButton} title="Enviar" aria-label="Enviar" disabled={(!dictation.active && !dictation.value.trim() && !files.length) || dictation.phase === "finishing" || !form.ready || start.isPending}>
       {start.isPending ? <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <ArrowUp className="size-4" weight={mobile || chat ? "bold" : "regular"} />}
     </button>
   );
