@@ -55,6 +55,7 @@ func launch(shell string, args []string, cwd string, env []string, cols, rows in
 		return nil, err
 	}
 	cmd := p.Command(shell, args...)
+	prepareProgram(cmd, shell, args)
 	cmd.Dir = cwd
 	cmd.Env = env
 	if err := cmd.Start(); err != nil {
@@ -66,3 +67,12 @@ func launch(shell string, args []string, cwd string, env []string, cols, rows in
 
 // Enter is the key that sends a line to the shell of this system.
 func Enter() string { return enter }
+
+// StartProgram attaches a fixed executable directly, without a shell prompt.
+func StartProgram(args []string, cols, rows int) (PTY, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	return launch(args[0], args[1:], home, append(os.Environ(), "TERM=xterm-256color"), cols, rows, killProgram)
+}

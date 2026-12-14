@@ -6,6 +6,8 @@ import (
 	"os"
 	"syscall"
 	"time"
+
+	gopty "github.com/aymanbagabas/go-pty"
 )
 
 const enter = "\r"
@@ -29,3 +31,6 @@ func killGroup(p *os.Process) {
 		_ = p.Kill()
 	}()
 }
+func killProgram(p *os.Process) { killGroup(p) }
+
+func prepareProgram(*gopty.Cmd, string, []string) {}

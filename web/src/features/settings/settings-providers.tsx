@@ -1,5 +1,5 @@
-import { useQueries,useQueryClient } from "@tanstack/react-query";
-import { useEffect,useState } from "react";
+import { useMutation,useQueries,useQueryClient } from "@tanstack/react-query";
+import { lazy,Suspense,useEffect,useState } from "react";
 import { api,type NodeStatus,type Provider } from "../../api/client";
 import { useNodeProviders } from "../../api/queries/hooks";
 import { qk } from "../../api/queries/keys";
@@ -114,7 +114,9 @@ const version = (p: Provider) => p.version.split(" ")[0] || "instalado";
 const summary = (p: Provider) => {
   if (!p.installed) return "No instalado";
   if (p.enabled === false) return "Desactivado";
-  if (p.logged_in === undefined) return "Instalado";
+  if (p.check_error === "version") return "No se pudo ejecutar el proveedor";
+  if (p.check_error === "session") return "No se pudo comprobar la sesión";
+  if (p.logged_in === undefined || !p.capabilities.includes("login")) return "Instalado";
   return p.logged_in ? `Con sesión${p.account ? ` · ${p.account}` : ""}` : "Sin sesión";
 };
 
@@ -128,6 +130,7 @@ function Switch({ checked, onChange, label, disabled }: { checked: boolean; onCh
 }
 
 // Only remember process IDs when switching providers. Credentials stay out of storage.
+const ProviderLogin = lazy(() => import("./provider-login"));
 const activeJobs = new Map<string, string>();
 
 // ProviderDetail shows the state of one harness on a node and signs in or
@@ -148,7 +151,8 @@ function ProviderDetail({ node, provider: p }: { node: string; provider: Provide
   });
   const state = useJob(node, job, {
     enabled: !!job,
-    refetchInterval: (q) => (q.state.data?.done ? false : 1000),
+    gcTime: 0,
+    refetchInterval: (q) => q.state.data?.done ? false : q.state.data?.interactive ? 250 : 1000,
   });
   useEffect(() => {
     if (state.data?.done) {
@@ -157,8 +161,17 @@ function ProviderDetail({ node, provider: p }: { node: string; provider: Provide
       qc.invalidateQueries({ queryKey: qk.providers(node) });
     }
   }, [state.data?.done, job, key, node, qc]);
-  const busy = start.isPending || (!!job && !state.data?.done);
-  const admin = p.installed && p.capabilities.includes("login");
+  const refresh = useMutation({
+    mutationFn: () => api.refreshProviders(node),
+    onSuccess: (providers) => {
+      qc.setQueryData(qk.providers(node), providers);
+      qc.invalidateQueries({ queryKey: qk.node() });
+    },
+  });
+  const busy = refresh.isPending || start.isPending || (!!job && !state.data?.done);
+  const can = (action: string) => p.capabilities.includes(action);
+  const checking = refresh.isPending;
+  const login = state.data?.kind === "login" && !state.data.done;
   return (
     <div className="min-w-0 space-y-4 p-4">
       <div className="flex items-center gap-3">
@@ -172,24 +185,27 @@ function ProviderDetail({ node, provider: p }: { node: string; provider: Provide
         <Row label="Modelos" value={p.models?.length ? p.models.map((m) => m.name).join(", ") : "—"} />
         <Row label="Uso" value={p.capabilities.includes("usage") ? "Informa de sus límites" : "No informa de sus límites"} />
       </dl>
-      {admin && (
-        <div className="flex flex-wrap gap-2">
-          {!p.logged_in && <Button variant="ghost" disabled={busy} onClick={() => start.mutate("login")}>Iniciar sesión</Button>}
-          <Button variant="ghost" disabled={busy} onClick={() => start.mutate("update")}>Actualizar</Button>
-        </div>
-      )}
-      {p.capabilities.includes("install") && (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="ghost" disabled={busy} onClick={() => start.mutate("install")}>Instalar</Button>
-        </div>
-      )}
-      <ErrorText error={start.error ?? state.error} />
+      <div className="flex flex-wrap gap-2">
+        {can("install") && <Button disabled={busy} onClick={() => start.mutate("install")}>{p.installed ? "Reparar" : "Instalar"}</Button>}
+        {can("login") && !p.logged_in && <Button disabled={busy} onClick={() => start.mutate("login")}>Iniciar sesión</Button>}
+        {can("update") && <Button variant="ghost" disabled={busy} onClick={() => start.mutate("update")}>Actualizar</Button>}
+        <Button variant="ghost" disabled={busy} onClick={() => refresh.mutate()}>{checking ? "Comprobando…" : p.check_error ? "Reintentar" : "Comprobar estado"}</Button>
+      </div>
+      {login && driver(p) === "codex" && <p className="text-sm">Abre el enlace e introduce el código de dispositivo en el navegador.</p>}
+      <ErrorText error={start.error ?? state.error ?? refresh.error} />
       {job && state.error && <Button variant="ghost" onClick={dismiss}>Dejar de consultar el proceso</Button>}
       {job && state.data && (
         <div className="rounded-md bg-slate-100 p-2 dark:bg-raised">
           <p className="mb-1 flex items-center gap-2 text-xs font-medium">{{ login: "Inicio de sesión", update: "Actualización", install: "Instalación" }[state.data.kind]} · {state.data.done ? (state.data.error ? `terminó con error (${state.data.error})` : "terminado") : "en curso…"}
             {state.data.done && <button type="button" className="ml-auto text-slate-500" onClick={dismiss}>Cerrar</button>}</p>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-xs"><Linkify text={state.data.output || "Esperando salida…"} linkLabel={p.capabilities.includes("login_code") && state.data.kind === "login" && !state.data.done ? `Abrir ${p.name} en el navegador` : undefined} /></pre>
+          {state.data.interactive && !state.data.done && (
+            <Suspense fallback={<p>Abriendo el inicio de sesión…</p>}>
+              <ProviderLogin key={job} node={node} id={job} output={state.data.output} />
+            </Suspense>
+          )}
+          {!state.data.interactive && (state.data.output || !state.data.done) && (
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-xs"><Linkify text={state.data.output || "Esperando salida…"} linkLabel={p.capabilities.includes("login_code") && state.data.kind === "login" && !state.data.done ? `Abrir ${p.name} en el navegador` : undefined} /></pre>
+          )}
           {!state.data.done && p.capabilities.includes("login_code") && state.data.kind === "login" && state.data.accepts_code !== undefined && (
             <LoginCodeForm key={job} node={node} id={job} providerName={p.driver_name || p.name} acceptsCode={state.data.accepts_code} />
           )}

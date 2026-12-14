@@ -544,6 +544,7 @@ export type Job = {
   "error"?: string;
   "started": string;
   "accepts_code": boolean;
+  "interactive"?: boolean;
 };
 
 export type KeptWorktree = {
@@ -768,6 +769,7 @@ export type Provider = {
   "name": string;
   "home"?: string;
   "installed": boolean;
+  "check_error"?: string;
   "enabled": boolean;
   "version": string;
   "models": Model[];

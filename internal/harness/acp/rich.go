@@ -10,16 +10,16 @@ import (
 // The methods below are the optional interfaces of the harness package. A
 // profile without the matching hook answers with the neutral value.
 
-func (r rich) Session(ctx context.Context) (bool, string) {
+func (r rich) Session(ctx context.Context) (bool, string, error) {
 	if !r.p.Sessions {
-		return false, ""
+		return false, "", nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	if _, err := r.list(ctx, 1); err != nil {
-		return false, ""
+		return false, "", err
 	}
-	return true, r.p.Account
+	return true, r.p.Account, nil
 }
 
 func (r rich) LoginCommand() []string {

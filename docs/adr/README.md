@@ -60,3 +60,4 @@
 | [ADR-055](adr-055-carga-diferida-de-herramientas-mcp.md) | Carga diferida de herramientas MCP | accepted |
 | [ADR-057](adr-057-proyectos-por-carpeta.md) | Carpeta del proyecto y raíz de Git | accepted |
 | [ADR-058](adr-058-acceso-local-en-desarrollo.md) | Acceso local en desarrollo | accepted |
+| [ADR-059](adr-059-administracion-de-proveedores.md) | Administración de proveedores por nodo | accepted |

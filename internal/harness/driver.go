@@ -31,8 +31,8 @@ type Info struct {
 }
 
 type Capabilities struct {
-	Resume, MidTurnRequests, UsageReport, UsageSnapshot, SystemPrompt bool
-	DeferredTools, LoginCode, Effort, OfflineHistory                  bool
+	Resume, MidTurnRequests, UsageReport, UsageSnapshot, SystemPrompt  bool
+	DeferredTools, LoginCode, InteractiveLogin, Effort, OfflineHistory bool
 	// ToolPolicy says the driver honors Turn.Tools.
 	ToolPolicy bool
 }
@@ -60,7 +60,7 @@ type Usage interface {
 }
 
 type Admin interface {
-	Session(context.Context) (bool, string)
+	Session(context.Context) (bool, string, error)
 	LoginCommand() []string
 	UpdateCommand() []string
 	InstallCommand() []string
