@@ -388,7 +388,7 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
             if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); commitRename(); }
             if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setTitle(t.title); setEditing(false); }
           }}
-          className={`min-w-0 flex-1 border-0 bg-transparent p-0 text-sm outline-none ring-0 focus:outline-none focus:ring-0 ${unread ? "font-semibold" : ""}`}
+          className={`-mx-1.5 min-w-0 flex-1 rounded border-0 bg-black/5 px-1.5 py-0.5 text-sm outline-none ring-0 focus:outline-none focus:ring-0 dark:bg-white/10 ${unread ? "font-semibold" : ""}`}
         />
       ) : (
         <span className={`min-w-0 flex-1 truncate text-sm ${unread ? "font-semibold" : ""}`}>{t.title || "Hilo"}</span>
