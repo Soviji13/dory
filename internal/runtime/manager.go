@@ -63,6 +63,9 @@ type Queued struct {
 // Manager owns the threads of this node: it starts turns, keeps their
 // messages and tells subscribers what changed.
 type Manager struct {
+	// OnCommand observes completed shell commands without blocking on GitHub.
+	OnCommand func(context.Context, string, string, string)
+
 	captures sync.Map
 	adoptMu  sync.Mutex
 	db       *sql.DB

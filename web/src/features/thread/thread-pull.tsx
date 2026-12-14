@@ -1,4 +1,4 @@
-import { ArrowCounterClockwise, Check, CheckCircle, Clock, GitMerge, GitPullRequest, Warning, X, XCircle } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Check, CheckCircle, Clock, GitMerge, GitPullRequest, LinkBreak, Warning, X, XCircle } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -18,7 +18,7 @@ type Action = keyof typeof actions;
 const plainButton = "grid size-6 shrink-0 place-items-center hover:text-slate-900 disabled:opacity-40 dark:hover:text-white";
 const button = `${plainButton} rounded-md hover:bg-slate-200 dark:hover:bg-white/10`;
 
-export function ThreadPull({ pr, history }: { pr: CardPull; history: boolean }) {
+export function ThreadPull({ pr, history, onUnlink }: { pr: CardPull; history: boolean; onUnlink?: () => void }) {
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState<Action>();
   const route = githubRoute(`https://github.com/${pr.repo}/pull/${pr.number}`);
@@ -79,6 +79,8 @@ export function ThreadPull({ pr, history }: { pr: CardPull; history: boolean }) 
           return <button key={type} type="button" title={label} aria-label={`${label} #${pr.number}`} disabled={act.isPending}
             className={type === "close_pull" ? plainButton : button} onClick={() => { act.reset(); setConfirm(type); }}><Icon weight={type === "close_pull" ? "regular" : undefined} className="size-3.5" /></button>;
         })}
+        {onUnlink && <button type="button" title="Desvincular del hilo" aria-label={`Desvincular #${pr.number} del hilo`}
+          className={button} onClick={onUnlink}><LinkBreak className="size-3.5" /></button>}
       </div>
     </div>
     {act.error && <p role="alert" className="ml-[1.625rem] break-words text-xs text-red-500">{act.error.message}</p>}

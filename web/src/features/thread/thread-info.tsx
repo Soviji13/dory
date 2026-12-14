@@ -2,6 +2,7 @@ import { ProjectIcon } from "../../components/project-icon";
 import { CaretDown,Check,Copy,Database,GitBranch,GitDiff,Globe,Info,X } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ThreadPull } from "./thread-pull";
+import { useThreadPullLinks } from "./link-pull";
 import { useEffect,useRef,useState } from "react";
 import { ApiError,type ThreadService,type ThreadView,type UsageWindow } from "../../api/client";
 import { useBoard,useCard,useMesh,useNode,useProjects } from "../../api/queries/hooks";
@@ -101,6 +102,7 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
   const [expandedThread, setExpandedThread] = useState<string>();
   const expanded = expandedThread === t.id;
   useEffect(() => { setExpandedThread(undefined); }, [t.id, shown]);
+  const links = useThreadPullLinks(t.id, t.project_id, shown && features.git);
   const base = useDiffBase(t.id);
   const diff = useThreadDiff(t.id, base, { enabled: shown && t.local && features.git, refetchInterval: shown ? 5000 : false });
   // The environment the thread runs in, which may be a peer of this node.
@@ -283,8 +285,11 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
           </div>
           {features.git && <div>
             <div className={row}><GitBranch weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="min-w-0 flex-1 truncate font-medium">{t.branch || "Sin rama"}</span></div>
-            {(expanded ? pulls : pulls.slice(0, 1)).map(pr =>
-              <ThreadPull key={`${t.id}/${pr.repo}#${pr.number}/${pr.state}`} pr={pr} history={history.includes(pr)} />)}
+            {(expanded ? pulls : pulls.slice(0, 1)).map(pr => {
+              const own = history.includes(pr) ? undefined : links.find(pr);
+              return <ThreadPull key={`${t.id}/${pr.repo}#${pr.number}/${pr.state}`} pr={pr} history={history.includes(pr)}
+                onUnlink={own && (() => links.unlink.mutate(own))} />;
+            })}
             {pulls.length > 1 && (
               <button type="button" aria-expanded={expanded} onClick={() => setExpandedThread(expanded ? undefined : t.id)}
                 className="flex w-full items-center gap-2.5 px-4 py-1.5 text-sm text-slate-500 hover:text-slate-900 dark:text-muted dark:hover:text-white">
@@ -292,6 +297,13 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
                 {expanded ? "Mostrar menos" : `Mostrar ${pulls.length - 1} más`}
               </button>
             )}
+            {links.choices.length > 0 && <select aria-label="Vincular PR al hilo" value="" disabled={links.link.isPending}
+              className="mx-4 my-1 max-w-[85%] bg-transparent text-sm text-slate-500 dark:text-muted"
+              onChange={e => { const add = links.choices[Number(e.target.value)]; if (add) links.link.mutate(add); }}>
+              <option value="" disabled>Vincular PR…</option>
+              {links.choices.map((p, i) => <option key={p.url} value={i}>{p.repo} #{p.number} · {p.title}</option>)}
+            </select>}
+            {links.error && <p role="alert" className="break-words px-4 text-xs text-red-500">{links.error.message}</p>}
             {t.local && <button type="button" onClick={toggleDiff} aria-pressed={showingDiff} title={showingDiff ? "Cerrar los cambios" : "Ver los cambios al lado"}
               className={`${row} w-full text-left hover:bg-slate-50 dark:hover:bg-raised ${showingDiff ? "bg-slate-50 dark:bg-raised" : ""}`}><GitDiff weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="font-medium">Cambios</span>
               {diff.data?.base && diff.data.base !== "HEAD" && <span className="min-w-0 truncate text-xs text-slate-500 dark:text-muted">contra {diff.data.base}</span>}

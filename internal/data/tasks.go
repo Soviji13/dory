@@ -147,28 +147,33 @@ func (s *Store) MoveStage(ctx context.Context, taskID, stage string) (Task, erro
 		}
 		if !isExternal && stage == "done" {
 			rows, err := tx.QueryContext(ctx, `
-				SELECT COUNT(*)
+				SELECT tp.repository_id, p.repo
 				FROM thread_pulls tp
 				JOIN threads th ON th.id = tp.thread_id AND th.archived_at IS NULL
 				JOIN repositories r ON r.id = tp.repository_id AND r.archived_at IS NULL
-				JOIN task_pulls p ON p.number = tp.number AND p.state IN ('open', 'draft')
+				JOIN task_pulls p ON p.number = tp.number AND p.ref = '#' || tp.number AND p.state IN ('open', 'draft')
 				WHERE th.task_id = ? AND tp.archived_at IS NULL
 			`, taskID)
 			if err != nil {
 				return err
 			}
-			var openPulls int
-			if rows.Next() {
-				if err := rows.Scan(&openPulls); err != nil {
+			hasOpenPull := false
+			for rows.Next() {
+				var repoID, name string
+				if err := rows.Scan(&repoID, &name); err != nil {
 					rows.Close()
 					return err
+				}
+				if oplog.RepositoryID("https://github.com/"+name) == repoID {
+					hasOpenPull = true
+					break
 				}
 			}
 			rows.Close()
 			if err := rows.Err(); err != nil {
 				return err
 			}
-			if openPulls > 0 {
+			if hasOpenPull {
 				return ErrInvalid.Msgf("cannot mark task done while it has open pull requests")
 			}
 		}

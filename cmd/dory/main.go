@@ -248,7 +248,6 @@ func serve(ctx context.Context, cfg config.Config, store *data.Store, log_ *oplo
 	}
 	go reconciler.Run(ctx)
 	go instructionsReconciler.Run(ctx)
-	go rt.Follow(ctx, rt.Paths(home))
 	gh := github.New(func(ctx context.Context) (map[string]string, error) { return followed(ctx, store) }, github.NewAuth(filepath.Join(cfg.DataDir, "github.token"), ghToken))
 	// A pull request change is not a stored write: tell clients directly.
 	srv := &api.Server{
@@ -315,6 +314,12 @@ func serve(ctx context.Context, cfg config.Config, store *data.Store, log_ *oplo
 		log.Printf("archive imported tasks: %v", err)
 	}
 	srv.PullReviews = &app.PullReviews{Store: store, Threads: srv.Threads}
+	rt.OnCommand = func(ctx context.Context, id, command, output string) {
+		if err := srv.Tasks.ObservePullCommand(ctx, id, command, output, gh.Kick); err != nil {
+			log.Printf("observe pull command: %v", err)
+		}
+	}
+	go rt.Follow(ctx, rt.Paths(home))
 	go gh.Watch(ctx, func() {
 		for {
 			changed, more, err := srv.Tasks.RefreshPulls(ctx, gh)

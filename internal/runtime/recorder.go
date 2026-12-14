@@ -101,6 +101,9 @@ func (m *Manager) record(ctx context.Context, turn startedTurn, opened func(harn
 				m.doneWriting(t.ID, msg.ID)
 				delete(checkpoints, msg.ID)
 				m.save(bg, msg)
+				if done, ok := e.(harness.ToolDone); ok && m.OnCommand != nil && done.Status != "failed" && msg.Tool != nil && msg.Tool.Kind == "command" && (msg.Tool.ExitCode == nil || *msg.Tool.ExitCode == 0) {
+					m.OnCommand(bg, t.ID, msg.Tool.Command, msg.Text)
+				}
 				if done, ok := e.(harness.ToolDone); ok && done.Status == "failed" && isDoryAsk(msg.Tool) {
 					m.withdrawAsks(t.ID)
 				}

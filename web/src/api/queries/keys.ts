@@ -56,6 +56,7 @@ export const qk = {
   threadChildren: (id: string) => ["threads", "children", id],
   threadRelated: (id: string) => ["threads", "related", id],
   thread: key<[id: string]>("thread"),
+  threadPulls: key<[id: string]>("thread-pulls"),
   threadTitle: key<[id: string]>("thread-title"),
   threadTerminals: key<[id: string]>("thread-terminals"),
   threadServices: key<[id: string]>("thread-services"),

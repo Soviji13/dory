@@ -93,6 +93,19 @@ func TestInternalAndGitHubProvidersAndBranchDetection(t *testing.T) {
 	if err != nil || len(tps) != 0 {
 		t.Fatalf("expected unlinked PR #99 to stay unlinked, got %+v", tps)
 	}
+
+	// An agent's creation links once and never revives a manual unlink.
+	kicks := 0
+	for _, n := range []int{99, 101} {
+		url := fmt.Sprintf("https://github.com/org/demo/pull/%d", n)
+		if err := tasksApp.ObservePullCommand(ctx, th.ID, "gh pr create --draft", url, func() { kicks++ }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tps, err = store.ThreadPulls().ListByThread(ctx, th.ID)
+	if err != nil || len(tps) != 1 || tps[0].Number != 101 || tps[0].LinkedBy != "agent" || kicks != 2 {
+		t.Fatalf("expected only PR #101 from the agent, got %+v, kicks %d (%v)", tps, kicks, err)
+	}
 }
 
 func openAppStore(t *testing.T) *data.Store {

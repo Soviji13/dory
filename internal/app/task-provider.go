@@ -831,6 +831,16 @@ func (a *Tasks) DetectThreadPullsByBranch(ctx context.Context, nodeID string) er
 	if err != nil {
 		return err
 	}
+	tasks, err := a.List(ctx, data.Filter{})
+	if err != nil {
+		return err
+	}
+	taskRepos := map[string]string{}
+	for _, task := range tasks {
+		if task.RepositoryID != nil {
+			taskRepos[task.ID] = *task.RepositoryID
+		}
+	}
 	repoByID := map[string]data.Repository{}
 	repoIDByName := map[string]string{}
 	for _, r := range repos {
@@ -873,8 +883,16 @@ func (a *Tasks) DetectThreadPullsByBranch(ctx context.Context, nodeID string) er
 		if th.ProjectID == nil || th.Branch == "" {
 			continue
 		}
+		// A task tied to a repository never picks up a namesake branch elsewhere.
+		taskRepo := ""
+		if th.TaskID != nil {
+			taskRepo = taskRepos[*th.TaskID]
+		}
 		matches := byHead[th.Branch]
 		for _, m := range matches {
+			if taskRepo != "" && m.repoID != taskRepo {
+				continue
+			}
 			if r, ok := repoByID[m.repoID]; !ok || r.ProjectID != *th.ProjectID || r.DefaultBranch == th.Branch {
 				continue
 			}
@@ -882,7 +900,11 @@ func (a *Tasks) DetectThreadPullsByBranch(ctx context.Context, nodeID string) er
 			if seen[key] {
 				continue // already linked or manually unlinked (archived)
 			}
-			if _, err := a.Store.ThreadPulls().Link(ctx, th.ID, m.repoID, m.number, th.Branch, "branch"); err != nil {
+			// Create, unlike Link, cannot revive a link unlinked since it was listed.
+			_, err := a.Store.ThreadPulls().Create(ctx, data.ThreadPull{
+				ThreadID: th.ID, RepositoryID: m.repoID, Number: m.number, Branch: th.Branch, LinkedBy: "branch",
+			})
+			if err != nil && !errors.Is(err, data.ErrConflict) {
 				return err
 			}
 			seen[key] = true
