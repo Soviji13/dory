@@ -13,6 +13,7 @@ import (
 	"github.com/migueel15/dory/internal/domain/threadmode"
 	"github.com/migueel15/dory/internal/i18n"
 	"github.com/migueel15/dory/internal/mesh/peerapi"
+	"github.com/migueel15/dory/internal/oplog"
 	"github.com/migueel15/dory/internal/runtime"
 	"github.com/migueel15/dory/internal/workspace"
 )
@@ -49,6 +50,7 @@ type ThreadStore interface {
 	ThreadIncludingArchived(context.Context, string) (data.Thread, error)
 	ChildThreads(context.Context, string, bool) ([]data.Thread, error)
 	ArchiveThread(context.Context, string) error
+	Purge(context.Context, string, []oplog.Target) (int, error)
 }
 
 type ThreadRuntime interface {

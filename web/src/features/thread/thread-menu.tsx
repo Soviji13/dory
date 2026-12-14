@@ -1,12 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate,useParams } from "@tanstack/react-router";
+import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useState,type MouseEvent } from "react";
 import {
   type ArchiveGroupResult, type Thread, type ThreadActionBody, type ThreadActionResponse,
 } from "../../api/client";
 import { qk } from "../../api/queries/keys";
 import { useThreadAction } from "../../api/queries/threads";
-import { askConfirm } from "../../components/confirm";
+import { askConfirm, askConfirmWithOption, askPrompt } from "../../components/confirm";
 import { ContextMenu } from "../../components/context-menu";
 import { threadMode } from "../../thread-mode";
 
@@ -114,6 +114,8 @@ export function useThreadMenu(
 ) {
   const flow = useArchiveFlow(t);
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const act = useThreadAction(t?.id ?? "", {
     onSuccess: () => {
@@ -124,6 +126,35 @@ export function useThreadMenu(
   });
   const open = (e: MouseEvent) => { if (!t) return; e.preventDefault(); setAt({ x: e.clientX, y: e.clientY }); };
   const unarchive = () => act.mutate({ action: "unarchive" });
+  const rename = () => {
+    if (!t) return;
+    void askPrompt("Renombrar hilo", t.title, "Renombrar").then((title) => {
+      if (title && title !== t.title) act.mutate({ action: "rename", title });
+    });
+  };
+  const remove = async () => {
+    if (!t) return;
+    const hasWorktree = !o.child && (!!t.worktree || flow.deletesWorktree);
+    const subNote = !o.child && (o.hasChildren || !t.parent_id) ? " También se eliminarán sus subagentes." : "";
+    const msg = `¿Eliminar el hilo permanentemente? Se borrará de todos los nodos y no se puede deshacer.${subNote}`;
+    let keepWorktree = true;
+    if (hasWorktree) {
+      const res = await askConfirmWithOption(msg, "Eliminar también su worktree y cambios locales", "Eliminar", true);
+      if (!res) return;
+      keepWorktree = !res.checked;
+    } else {
+      const ok = await askConfirm(msg, "Eliminar");
+      if (!ok) return;
+    }
+    try {
+      await act.mutateAsync({ action: "delete", keep_worktree: keepWorktree });
+      qc.invalidateQueries({ queryKey: qk.threads() });
+      qc.invalidateQueries({ queryKey: qk.threads("archived") });
+      if (pathname === `/threads/${t.id}`) navigate({ to: "/threads" });
+    } catch {
+      // The error stays in act.error.
+    }
+  };
   // A child archives without touching its worktree, parent and siblings.
   const archive = o.child ? flow.archiveChild : flow.archive;
   const showSubagents = !!t && !t.archived_at && (o.hasChildren || !t.parent_id);
@@ -131,11 +162,16 @@ export function useThreadMenu(
   const menu = at && t ? (
     <ContextMenu x={at.x} y={at.y} label="Acciones del hilo" onClose={() => setAt(null)} actions={
       t.archived_at
-        ? [{ label: "Desarchivar", run: unarchive }]
+        ? [
+            { label: "Desarchivar", run: unarchive },
+            { label: "Eliminar", run: () => void remove(), danger: true, separated: true },
+          ]
         : [
+            { label: "Renombrar", run: rename },
             { label: t.pinned_at ? "Desfijar" : "Fijar", run: () => act.mutate({ action: t.pinned_at ? "unpin" : "pin" }) },
             { label: deletesWorktree ? "Archivar (borra su worktree)" : "Archivar", run: archive },
             ...(showSubagents ? [{ label: "Archivar subagentes", run: flow.archiveSubagents }] : []),
+            { label: "Eliminar", run: () => void remove(), danger: true, separated: true },
           ]
     } />
   ) : null;

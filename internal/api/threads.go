@@ -510,6 +510,13 @@ func (s *Server) archiveGroup(ctx context.Context, id string, subagentsOnly, kee
 }
 
 func (s *Server) ThreadAction(ctx context.Context, id, action, title, until, taskID string, archive app.ArchiveOptions) (data.Thread, error) {
+	if action == "delete" {
+		t, err := s.Store.ThreadIncludingArchived(ctx, id)
+		if err != nil {
+			return data.Thread{}, err
+		}
+		return t, s.Threads.Delete(ctx, id, archive.KeepWorktree)
+	}
 	if action == "unarchive" {
 		found, err := s.Store.Threads().List(ctx, data.Filter{Fields: map[string]any{"id": id}, IncludeArchived: true, Limit: 1})
 		if err != nil {

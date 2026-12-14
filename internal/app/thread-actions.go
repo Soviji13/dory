@@ -8,6 +8,7 @@ import (
 
 	"github.com/migueel15/dory/internal/apperr"
 	"github.com/migueel15/dory/internal/data"
+	"github.com/migueel15/dory/internal/oplog"
 	"github.com/migueel15/dory/internal/runtime"
 	"github.com/migueel15/dory/internal/workspace"
 )
@@ -65,6 +66,10 @@ type ArchiveOptions struct {
 	// ignoring it, so a group archival reports which child could not be
 	// stopped. It interrupts once, never twice.
 	StrictInterrupt bool
+	// ForceRemoveWorktree removes the thread's worktree even when
+	// RemoveWorktreeOnArchive is disabled or the worktree is dirty (used by
+	// explicit permanent deletion when the user confirms removing it).
+	ForceRemoveWorktree bool
 }
 
 // Archive stops the thread on its owner and removes its clean worktree when
@@ -90,16 +95,53 @@ func (s *Threads) Archive(ctx context.Context, id string, opts ArchiveOptions) e
 	if err := s.Store.ArchiveThread(ctx, id); err != nil {
 		return err
 	}
-	removeWorktree := !opts.KeepWorktree && s.Settings.ThreadSettings().RemoveWorktreeOnArchive
+	removeWorktree := !opts.KeepWorktree && (opts.ForceRemoveWorktree || s.Settings.ThreadSettings().RemoveWorktreeOnArchive)
+	forceRemove := opts.ForceRemoveWorktree
 	bg := context.WithoutCancel(ctx)
 	go func() {
 		s.Runtime.CloseThread(id)
 		s.Runtime.DropSnapshots(bg, id)
 		if removeWorktree {
-			if err := s.Runtime.Remove(bg, id, false); err != nil && !errors.Is(err, workspace.ErrDirtyWorktree) && !errors.Is(err, runtime.ErrNotFound) {
+			if err := s.Runtime.Remove(bg, id, forceRemove); err != nil && !errors.Is(err, workspace.ErrDirtyWorktree) && !errors.Is(err, runtime.ErrNotFound) {
 				log.Printf("threads: remove worktree on archive %s: %v", id, err)
 			}
 		}
 	}()
 	return nil
+}
+
+// Delete permanently removes a thread (and its subagents) from the database
+// across all nodes, stopping any active turns and optionally deleting its
+// worktree in the background.
+func (s *Threads) Delete(ctx context.Context, id string, keepWorktree bool) error {
+	t, err := s.Store.ThreadIncludingArchived(ctx, id)
+	if err != nil {
+		return err
+	}
+	children, err := s.Store.ChildThreads(ctx, id, true)
+	if err != nil {
+		return err
+	}
+	targets := make([]oplog.Target, 0, len(children)+1)
+	for _, child := range children {
+		if child.ArchivedAt == nil {
+			_ = s.Archive(ctx, child.ID, ArchiveOptions{KeepWorktree: true})
+		}
+		targets = append(targets, oplog.Target{Entity: "thread", ID: child.ID})
+	}
+	if t.ArchivedAt == nil {
+		if err := s.Archive(ctx, t.ID, ArchiveOptions{KeepWorktree: keepWorktree, ForceRemoveWorktree: !keepWorktree}); err != nil {
+			return err
+		}
+	} else if !keepWorktree && t.NodeID == s.Node {
+		bg := context.WithoutCancel(ctx)
+		go func() {
+			if err := s.Runtime.Remove(bg, t.ID, true); err != nil && !errors.Is(err, runtime.ErrNotFound) {
+				log.Printf("threads: remove worktree on delete %s: %v", t.ID, err)
+			}
+		}()
+	}
+	targets = append(targets, oplog.Target{Entity: "thread", ID: t.ID})
+	_, err = s.Store.Purge(ctx, oplog.PurgeManual, targets)
+	return err
 }
