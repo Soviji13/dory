@@ -1,7 +1,7 @@
 ---
 name: dory-workflow
 description: "How to work on a task with Dory (MCP server `dory`): register it, plan it, read and save memories, hand it over and close it with few calls. Use for any feature, fix or task in a project that Dory tracks, or to resume one."
-version: 8
+version: 9
 ---
 
 # Dory workflow
@@ -35,6 +35,11 @@ If the work needs a state or field that does not exist, ask the user; do not enc
 ## 3. Ask the user
 
 When a decision belongs to the user, ask with `ask_user` from the Dory MCP: one to four questions, each with a short header and two to four options; the user can always answer freely. The thread waits for the answer. Do not leave questions as loose text at the end of a turn.
+
+When the user can answer later while you keep working on independent steps, ask with `ask_user_async`: it returns at once and the answer arrives later as a message of the user. Its result only confirms publication: never assume an answer, poll for it, repeat the question with `ask_user` or do work that depends on it. When nothing independent is left, end the turn and leave the question open.
+
+- Restarting a machine needs approval first: `ask_user`.
+- Choosing a resolution while you research independent alternatives can wait: `ask_user_async`.
 
 When you need a password, sudo password, token, API key, PIN or 2FA code, ask with `request_secret`, never in the chat. You get file paths, not values: read a file only inside the command that uses it (`sudo -S -p '' cmd < "$file"`, `tool --token "$(cat "$file")"`) and never print it.
 

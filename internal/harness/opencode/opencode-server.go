@@ -53,7 +53,7 @@ func (o OpenCode) Start(ctx context.Context, t harness.Turn) (harness.Session, e
 	srv.mu.Unlock()
 	events := make(chan harness.Event, 64)
 	s := &openCodeSession{api: srv.api, turn: t, events: events,
-		parser: newOpenCodeEvents(t.RunID)}
+		parser: newOpenCodeEvents(t.RunID), done: make(chan struct{})}
 	go func() {
 		s.run(ctx, events)
 		srv.mu.Lock()
@@ -298,13 +298,21 @@ func (a *openCodeAPI) do(ctx context.Context, method, path string, body, out any
 	defer res.Body.Close()
 	if res.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))
-		return fmt.Errorf("%s %s: %s %s", method, path, res.Status, strings.TrimSpace(string(msg)))
+		return &openCodeStatus{res.StatusCode, fmt.Sprintf("%s %s: %s %s", method, path, res.Status, strings.TrimSpace(string(msg)))}
 	}
 	if out != nil {
 		return json.NewDecoder(res.Body).Decode(out)
 	}
 	return nil
 }
+
+// openCodeStatus is an HTTP error answer of opencode serve.
+type openCodeStatus struct {
+	code int
+	text string
+}
+
+func (e *openCodeStatus) Error() string { return e.text }
 
 type openCodeSession struct {
 	api    *openCodeAPI
@@ -315,6 +323,8 @@ type openCodeSession struct {
 	mu      sync.Mutex
 	session string
 	forms   map[string]openCodeForm
+	// done closes when the turn ends.
+	done chan struct{}
 }
 
 // openCodeForm is a form of the question tool waiting for the user.
@@ -356,6 +366,7 @@ func (s *openCodeSession) Respond(id string, answers [][]string) error {
 // and stops the server when the turn ends.
 func (s *openCodeSession) run(ctx context.Context, events chan<- harness.Event) {
 	defer close(events)
+	defer close(s.done)
 	// The stream outlives a cancellation until the session confirms it stopped.
 	streamCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
 	defer stop()

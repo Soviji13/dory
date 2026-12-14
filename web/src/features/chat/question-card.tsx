@@ -3,6 +3,7 @@ import { CaretLeft, CaretRight, Check, Question as QuestionIcon } from "@phospho
 import { type Message, type Question } from "../../api/client";
 import { ErrorText } from "../../components/ui";
 import { askAnswerText, askQuestions, isAsk, openAsk } from "./ask";
+import { AnswerValue } from "./answer-value";
 export { askAnswerText, openAsk };
 
 // The agent's questions are answered from the composer: QuestionPanel sits
@@ -38,13 +39,13 @@ function Header({ text, q, step, total }: { text: string; q?: Question; step?: n
 }
 
 // AnsweredQuestions lists the questions with the answers given, if any.
-function AnsweredQuestions({ questions, waiting, done }: { questions: Question[]; waiting?: boolean; done?: boolean }) {
+function AnsweredQuestions({ questions, waiting, done, threadId }: { questions: Question[]; waiting?: boolean; done?: boolean; threadId?: string }) {
   return (
     <ul className="space-y-2 text-sm">
       {questions.map((x, i) => (
         <li key={i}>
           <p className="text-slate-700 dark:text-text-secondary">{cleanQuestionText(x.question)}</p>
-          {x.answer?.length ? <p className="mt-0.5 flex items-start gap-1.5 font-medium text-slate-900 dark:text-white"><Check weight="bold" className="mt-1 size-3.5 shrink-0" />{x.answer.join(", ")}</p>
+          {x.answer?.length ? <AnswerValue answer={x.answer} threadId={threadId} />
             : waiting ? <p className="mt-0.5 text-xs text-slate-500 dark:text-muted">Esperando tu respuesta</p>
               : done && <p className="mt-0.5 text-xs italic text-slate-500 dark:text-muted">Sin respuesta</p>}
         </li>
@@ -62,7 +63,7 @@ export function NativeQuestionCard({ m }: { m: Message }) {
   return (
     <div className={card}>
       <Header text="Pregunta del agente" q={questions.length === 1 ? questions[0] : undefined} />
-      <AnsweredQuestions questions={questions} waiting={waiting} done={m.status === "done"} />
+      <AnsweredQuestions questions={questions} waiting={waiting} done={m.status === "done"} threadId={m.thread_id} />
     </div>
   );
 }
@@ -71,30 +72,28 @@ export function NativeQuestionCard({ m }: { m: Message }) {
 // composer owns it: its text box writes the free answer of the current one.
 export type QuestionFlow = ReturnType<typeof useQuestionFlow>;
 
-export function useQuestionFlow(id: string, questions: Question[], onDone: (answers: string[][], files: string[][]) => void) {
-  const [state, setState] = useState<{ id: string; step: number; answers: Answer[]; files: string[][] }>({ id, step: 0, answers: [], files: [] });
-  const { step, answers, files } = state.id === id ? state : { step: 0, answers: [] as Answer[], files: [] as string[][] };
+export function useQuestionFlow(id: string, questions: Question[], onDone: (answers: string[][], cancelled?: boolean) => void) {
+  const [state, setState] = useState<{ id: string; step: number; answers: Answer[] }>({ id, step: 0, answers: [] });
+  const { step, answers } = state.id === id ? state : { step: 0, answers: [] as Answer[] };
   const q: Question | undefined = questions[step];
   const last = step === questions.length - 1;
   const current = answers[step];
   const picked = Array.isArray(current) ? current : typeof current === "string" ? [current] : [];
-  const go = (to: number, next = answers, nextFiles = files) => setState({ id, step: to, answers: next, files: nextFiles });
-  // answer sets the answer of the current question, with the ids of the files
-  // sent along with a free answer, and moves on; the last one sends them all.
-  const answer = (value: Answer, attached: string[] = []) => {
+  const go = (to: number, next = answers) => setState({ id, step: to, answers: next });
+  // answer sets the answer of the current question and moves on; the last one
+  // sends them all. The composer keeps the files of each question.
+  const answer = (value: Answer) => {
     const next = [...answers];
     next[step] = value;
-    const nextFiles = [...files];
-    nextFiles[step] = attached;
     if (last) {
-      setState({ id, step, answers: next, files: nextFiles });
-      onDone(questions.map((_, i) => { const a = next[i]; return Array.isArray(a) ? a : a ? [a] : []; }), questions.map((_, i) => nextFiles[i] ?? []));
-    } else go(step + 1, next, nextFiles);
+      setState({ id, step, answers: next });
+      onDone(questions.map((_, i) => { const a = next[i]; return Array.isArray(a) ? a : a ? [a] : []; }));
+    } else go(step + 1, next);
   };
   // cancel resolves the whole question panel with empty answers so the
   // conversation can continue without answering.
   const cancel = () => {
-    onDone(questions.map(() => []), questions.map(() => []));
+    onDone(questions.map(() => []), true);
   };
   const toggle = (label: string) => {
     const next = [...answers];
@@ -184,7 +183,7 @@ export function QuestionCard({ m }: { m: Message }) {
   return (
     <div className={card}>
       <Header text="Pregunta del agente" q={questions.length === 1 ? questions[0] : undefined} />
-      <AnsweredQuestions questions={questions} />
+      <AnsweredQuestions questions={questions} threadId={m.thread_id} />
     </div>
   );
 }

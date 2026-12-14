@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"github.com/migueel15/dory/internal/mesh/peerapi"
 	"log"
 	"slices"
@@ -47,6 +49,11 @@ type threadRunner struct {
 	secrets map[string]secretWaiter
 	// native are the requests the harness of the open turn made.
 	native map[string]bool
+	// deliveries holds, per delivery in flight, the interrupts seen when it
+	// started; answering is the question the starting turn answers.
+	deliveries map[string]int
+	interrupts int
+	answering  string
 	// starter waits for the turn being started, if a caller does.
 	starter chan error
 }
@@ -103,6 +110,12 @@ const (
 	cmdRequestOpened
 	cmdTurnEnded
 	cmdStarted
+	cmdAskAsync
+	cmdAnswerAsync
+	cmdDelivered
+	cmdDropRewound
+	cmdSettle
+	cmdReconcile
 )
 
 // command is one order for the actor. Fields are used by the kinds that need
@@ -128,8 +141,12 @@ type command struct {
 	// provider switch; an agent's change waits for a running turn.
 	deferred bool
 
-	thread  data.Thread
-	outcome turnOutcome
+	thread   data.Thread
+	outcome  turnOutcome
+	ask      *asyncQuestion
+	delivery harness.DeliveryStatus
+	code     string
+
 	// started is the turn a start prepared, or startErr why it failed.
 	started  startedTurn
 	startErr error
@@ -203,6 +220,12 @@ func init() {
 	on(cmdTurnEnded, (*threadRunner).turnEnded, turnStates...)
 	on(cmdTurnEnded, (*threadRunner).turnEnded, stateStopping)
 	on(cmdStarted, (*threadRunner).started, stateStarting, stateStopping)
+	on(cmdAskAsync, (*threadRunner).askAsync, anyState...)
+	on(cmdAnswerAsync, (*threadRunner).answerAsync, anyState...)
+	on(cmdDelivered, (*threadRunner).delivered, anyState...)
+	on(cmdDropRewound, (*threadRunner).dropRewound, anyState...)
+	on(cmdSettle, (*threadRunner).settleStarted, anyState...)
+	on(cmdReconcile, (*threadRunner).reconcile, anyState...)
 }
 
 var (
@@ -226,7 +249,7 @@ func refused(kind cmdKind) error {
 
 func (m *Manager) newRunner(id string) *threadRunner {
 	r := &threadRunner{m: m, id: id, cmds: make(chan *command), done: make(chan struct{}),
-		waiters: map[string]chan [][]string{}, secrets: map[string]secretWaiter{}, native: map[string]bool{}}
+		waiters: map[string]chan [][]string{}, secrets: map[string]secretWaiter{}, native: map[string]bool{}, deliveries: map[string]int{}}
 	r.queue = m.loadQueue(id)
 	r.publishView()
 	return r
@@ -345,7 +368,7 @@ func (r *threadRunner) handle(c *command) result {
 // persist stores the queue so a restart keeps it.
 func (r *threadRunner) persist() {
 	r.publishView()
-	if err := r.m.saveQueue(r.id, r.queue); err != nil {
+	if err := r.m.saveQueue(r.id, r.queue, nil); err != nil {
 		log.Printf("runtime: save queue of %s: %v", r.id, err)
 	}
 	if len(r.queue) == 0 && !r.queued {
@@ -356,7 +379,10 @@ func (r *threadRunner) persist() {
 }
 
 func (m *Manager) loadQueue(id string) []Queued {
-	rows, err := m.db.Query(`SELECT run_id, text, files, sender_thread_id FROM thread_queue WHERE thread_id = ? ORDER BY position`, id)
+	// An answer only counts while its question still waits for this entry.
+	rows, err := m.db.Query(`SELECT run_id, text, files, sender_thread_id, question_id FROM thread_queue e WHERE thread_id = ?
+		AND (question_id = '' OR EXISTS(SELECT 1 FROM thread_questions q WHERE q.id = e.question_id AND q.thread_id = e.thread_id AND q.state = ? AND q.queued_run_id = e.run_id))
+		ORDER BY position`, id, questionQueued)
 	if err != nil {
 		log.Printf("runtime: load queue of %s: %v", id, err)
 		return nil
@@ -366,7 +392,7 @@ func (m *Manager) loadQueue(id string) []Queued {
 	for rows.Next() {
 		var q Queued
 		var files string
-		if rows.Scan(&q.RunID, &q.Text, &files, &q.Sender) == nil {
+		if rows.Scan(&q.RunID, &q.Text, &files, &q.Sender, &q.Question) == nil {
 			_ = json.Unmarshal([]byte(files), &q.Files)
 			out = append(out, q)
 		}
@@ -374,7 +400,8 @@ func (m *Manager) loadQueue(id string) []Queued {
 	return out
 }
 
-func (m *Manager) saveQueue(id string, queue []Queued) error {
+// saveQueue replaces the stored queue; also writes in the same transaction.
+func (m *Manager) saveQueue(id string, queue []Queued, also func(*sql.Tx) error) error {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return err
@@ -386,8 +413,13 @@ func (m *Manager) saveQueue(id string, queue []Queued) error {
 	at := now()
 	for i, q := range queue {
 		files, _ := json.Marshal(q.Files)
-		if _, err = tx.Exec(`INSERT INTO thread_queue(thread_id, run_id, position, text, files, sender_thread_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			id, q.RunID, i, q.Text, string(files), q.Sender, at); err != nil {
+		if _, err = tx.Exec(`INSERT INTO thread_queue(thread_id, run_id, position, text, files, sender_thread_id, created_at, question_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, q.RunID, i, q.Text, string(files), q.Sender, at, q.Question); err != nil {
+			return err
+		}
+	}
+	if also != nil {
+		if err := also(tx); err != nil {
 			return err
 		}
 	}
@@ -416,6 +448,9 @@ func (r *threadRunner) editQueued(c *command) result {
 	if i < 0 {
 		return result{err: errNotQueue}
 	}
+	if r.queue[i].Question != "" {
+		return result{err: errBadState}
+	}
 	r.queue[i].Text = c.text
 	r.persist()
 	return result{}
@@ -426,7 +461,14 @@ func (r *threadRunner) cancelQueued(c *command) result {
 	if i < 0 {
 		return result{err: errNotQueue}
 	}
-	r.queue = slices.Delete(r.queue, i, i+1)
+	question := r.queue[i].Question
+	rest := slices.Delete(slices.Clone(r.queue), i, i+1)
+	if question != "" {
+		if err := r.cancelAnswers(rest, true, question); err != nil {
+			return result{err: err}
+		}
+	}
+	r.queue = rest
 	r.persist()
 	return result{}
 }
@@ -443,6 +485,10 @@ func (r *threadRunner) toHead(run string) error {
 }
 
 func (r *threadRunner) steer(c *command) result {
+	// An answer never stops a turn.
+	if i := r.index(c.run); i >= 0 && r.queue[i].Question != "" {
+		return result{err: errBadState}
+	}
 	if err := r.toHead(c.run); err != nil {
 		return result{err: err}
 	}
@@ -452,6 +498,10 @@ func (r *threadRunner) steer(c *command) result {
 }
 
 func (r *threadRunner) steerStopping(c *command) result {
+	// An answer never stops a turn.
+	if i := r.index(c.run); i >= 0 && r.queue[i].Question != "" {
+		return result{err: errBadState}
+	}
 	if err := r.toHead(c.run); err != nil {
 		return result{err: err}
 	}
@@ -463,10 +513,86 @@ func (r *threadRunner) steerIdle(c *command) result {
 	if err := r.toHead(c.run); err != nil {
 		return result{err: err}
 	}
-	next := r.queue[0]
-	r.queue = r.queue[1:]
-	r.persist()
+	next, ok := r.take(c.run)
+	if !ok {
+		if r.index(c.run) < 0 {
+			return result{err: errNotQueue}
+		}
+		return result{err: apperr.New(apperr.Unavailable, "the queued message could not be saved")}
+	}
 	return r.begin(c.ctx, next, true)
+}
+
+// cancelAnswers stores the queue without some answers and cancels their
+// questions in one write: a failure leaves both as they were. redraw is false
+// when the cards are gone and must not come back.
+func (r *threadRunner) cancelAnswers(rest []Queued, redraw bool, ids ...string) error {
+	ctx := context.Background()
+	var cancelled []asyncQuestion
+	for _, id := range ids {
+		q, err := r.m.question(ctx, r.id, id)
+		if errors.Is(err, ErrRequestNotPending) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		q.State, q.ErrorCode = questionCancelled, ""
+		cancelled = append(cancelled, q)
+	}
+	err := r.m.saveQueue(r.id, rest, func(tx *sql.Tx) error {
+		for i := range cancelled {
+			if err := updateQuestion(ctx, tx, &cancelled[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("runtime: cancel answers of %s: %v", r.id, err)
+		return apperr.New(apperr.Unavailable, "the answer could not be cancelled")
+	}
+	for _, q := range cancelled {
+		if !redraw {
+			break
+		}
+		r.m.save(ctx, q.card())
+	}
+	return nil
+}
+
+// take removes the message about to run. An answer leaves the queue and is
+// reserved in one write: if that fails it stays queued and nothing starts, so
+// a restart cannot send it a second time.
+func (r *threadRunner) take(run string) (Queued, bool) {
+	i := r.index(run)
+	if i < 0 {
+		return Queued{}, false
+	}
+	next := r.queue[i]
+	rest := slices.Delete(slices.Clone(r.queue), i, i+1)
+	if next.Question != "" {
+		ctx := context.Background()
+		q, err := r.m.question(ctx, r.id, next.Question)
+		if errors.Is(err, ErrRequestNotPending) || err == nil && (q.State != questionQueued || q.QueuedRunID != next.RunID) {
+			// A leftover entry: its question no longer waits for it.
+			r.queue = rest
+			r.persist()
+			return Queued{}, false
+		}
+		if err == nil {
+			q.State, q.QueuedRunID, q.ErrorCode = questionDispatching, next.RunID, ""
+			err = r.m.saveQueue(r.id, rest, func(tx *sql.Tx) error { return updateQuestion(ctx, tx, &q) })
+		}
+		if err != nil {
+			log.Printf("runtime: take queued answer of %s: %v", r.id, err)
+			r.publishView()
+			return Queued{}, false
+		}
+	}
+	r.queue = rest
+	r.persist()
+	return next, true
 }
 
 // stop cancels the open turn; its end arrives as cmdTurnEnded.
@@ -478,12 +604,30 @@ func (r *threadRunner) stop() {
 }
 
 func (r *threadRunner) interrupt(c *command) result {
+	r.interrupts++
+	r.steering = false
+	var answers []Queued
+	var ids []string
+	for _, q := range r.queue {
+		if q.Question != "" {
+			answers, ids = append(answers, q), append(ids, q.Question)
+		}
+	}
+	// The turn stops whatever happens to the answers: those that could not be
+	// cancelled stay queued, and a stopped turn does not send them.
+	var err error
+	if len(ids) > 0 {
+		err = r.cancelAnswers(nil, true, ids...)
+	}
 	r.queue = nil
+	if err != nil {
+		r.queue = answers
+	}
 	r.persist()
 	if r.state.busy() {
 		r.stop()
 	}
-	return result{}
+	return result{err: err}
 }
 
 // ---- turns
@@ -498,9 +642,11 @@ func (r *threadRunner) startNow(c *command) result {
 func (r *threadRunner) begin(ctx context.Context, q Queued, wait bool) result {
 	t, err := r.m.local(ctx, r.id)
 	if err != nil {
+		r.m.questionOutcome(r.id, q.Question, questionFailed, "start_failed")
 		return result{err: err}
 	}
-	r.origin = q.origin
+	r.origin, r.runID, r.answering = q.origin, q.RunID, q.Question
+	r.m.questionOutcome(r.id, q.Question, questionDispatching, "")
 	r.setState(stateStarting)
 	turnCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r.cancel, r.starter = cancel, nil
@@ -526,7 +672,10 @@ func (r *threadRunner) started(c *command) result {
 			starter <- err
 		}
 	}
+	answering := r.answering
+	r.answering = ""
 	if c.startErr != nil {
+		r.m.questionOutcome(r.id, answering, questionFailed, "start_failed")
 		r.cancel()
 		r.cancel = nil
 		if r.state == stateStopping {
@@ -580,11 +729,13 @@ func (r *threadRunner) turnEnded(c *command) result {
 	steered := r.steering
 	r.steering = false
 	var next *Queued
-	if len(r.queue) > 0 && (!out.interrupted || steered) {
-		q := r.queue[0]
-		next = &q
-		r.queue = r.queue[1:]
-		r.persist()
+	for next == nil && len(r.queue) > 0 && (!out.interrupted || steered) {
+		waiting := len(r.queue)
+		if q, ok := r.take(r.queue[0].RunID); ok {
+			next = &q
+		} else if len(r.queue) == waiting {
+			break // it could not be saved
+		}
 	}
 	var configured error
 	if r.pending != nil {

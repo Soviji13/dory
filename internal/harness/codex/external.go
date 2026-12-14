@@ -76,7 +76,13 @@ func codexRecord(line []byte, emit func(harness.Message), out []harness.Message,
 			Input     string `json:"input"`
 			CallID    string `json:"call_id"`
 			Output    any    `json:"output"`
-			Content   []struct {
+			Item      struct {
+				codexAppItem
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"item"`
+			Content []struct {
 				Text string `json:"text"`
 			} `json:"content"`
 			Summary []struct {
@@ -84,10 +90,21 @@ func codexRecord(line []byte, emit func(harness.Message), out []harness.Message,
 			} `json:"summary"`
 		} `json:"payload"`
 	}
-	if json.Unmarshal(line, &r) != nil || r.Type != "response_item" {
+	if json.Unmarshal(line, &r) != nil {
 		return
 	}
 	p := r.Payload
+	if r.Type == "event_msg" && p.Type == "item_completed" && p.Item.Type == "AgentMessage" {
+		var text []string
+		for _, c := range p.Item.Content {
+			text = append(text, c.Text)
+		}
+		historyQuestion(p.Item.codexAppItem, strings.Join(text, "\n"), r.Timestamp, emit)
+		return
+	}
+	if r.Type != "response_item" {
+		return
+	}
 	id := p.ID
 	if id == "" {
 		id = fmt.Sprintf("%s:%s", r.Timestamp, p.Type)
@@ -102,6 +119,8 @@ func codexRecord(line []byte, emit func(harness.Message), out []harness.Message,
 		switch {
 		case p.Role == "assistant":
 			emit(harness.Message{ID: id, Role: "assistant", Text: stripCodexMemoryCitations(text), CreatedAt: r.Timestamp})
+		case p.Role == "user" && strings.HasPrefix(strings.TrimSpace(text), replyOpen):
+			historyReply(id, text, r.Timestamp, emit, out, index)
 		case p.Role == "user" && !codexContext(text):
 			emit(harness.Message{ID: id, Role: "user", Text: text, CreatedAt: r.Timestamp})
 		}
@@ -123,6 +142,10 @@ func codexRecord(line []byte, emit func(harness.Message), out []harness.Message,
 	case "function_call_output", "custom_tool_call_output":
 		if i, ok := index[p.CallID]; ok {
 			m := out[i]
+			if m.Role == asyncRole {
+				// Its output only says the question was published.
+				return
+			}
 			o := codexOutput(p.Output)
 			m.Text = kit.Clip(o, 4000)
 			if _, ok := p.Output.(string); ok && m.Tool != nil && m.Tool.Kind == "question" {

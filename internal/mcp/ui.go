@@ -94,7 +94,7 @@ type previewResult struct {
 
 func addUITools(ts *toolset, s *Deps) {
 	ts.group("ui", toolindex.ScopeAll)
-	add(ts, "ask_user", "Ask the user questions with options and wait for the answers in the chat. Use it when a decision is the user's.", func(ctx context.Context, in askInput) (any, error) {
+	add(ts, "ask_user", "Ask the user questions with options and wait for the answers in the chat. Use it when you need an answer or approval before you can continue.", func(ctx context.Context, in askInput) (any, error) {
 		id, _ := ctx.Value(threadKey{}).(string)
 		if id == "" {
 			return nil, apperr.New(apperr.Invalid, "ask_user only works inside a Dory thread")
@@ -116,6 +116,22 @@ func addUITools(ts *toolset, s *Deps) {
 			out[i] = map[string]any{"question": q.Question, "answer": a}
 		}
 		return map[string]any{"answers": out}, nil
+	})
+
+	add(ts, "ask_user_async", "Ask the user questions with options without waiting: it returns at once and the answers arrive later as input of the user. Use it only when you can keep working on independent steps meanwhile; never for an approval you need first. The result only confirms publication: never assume an answer or poll for it.", func(ctx context.Context, in askInput) (any, error) {
+		id, _ := ctx.Value(threadKey{}).(string)
+		if id == "" {
+			return nil, apperr.New(apperr.Invalid, "ask_user_async only works inside a Dory thread")
+		}
+		qs := in.questions()
+		if len(qs) == 0 {
+			return nil, apperr.New(apperr.Invalid, "ask_user_async needs a question")
+		}
+		request, err := s.Runtime.AskAsync(ctx, id, qs)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"accepted": true, "request_id": request}, nil
 	})
 
 	add(ts, "request_secret", secretHelp, func(ctx context.Context, in secretInput) (any, error) {

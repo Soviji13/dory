@@ -50,6 +50,7 @@ type MigratedQueueItem struct {
 	Files          string `json:"files"`
 	SenderThreadID string `json:"sender_thread_id"`
 	CreatedAt      string `json:"created_at"`
+	Question       string `json:"question_id,omitempty"`
 }
 
 // ThreadMigrationPackage carries everything needed to resume a thread on
@@ -66,6 +67,7 @@ type ThreadMigrationPackage struct {
 	Messages       []MigratedMessage       `json:"messages"`
 	Events         []MigratedEvent         `json:"events"`
 	Queue          []MigratedQueueItem     `json:"queue"`
+	Questions      []map[string]any        `json:"questions,omitempty"`
 	Git            *workspace.GitTransfer  `json:"git,omitempty"`
 	Session        *harness.SessionPackage `json:"session,omitempty"`
 }
@@ -146,20 +148,24 @@ func (m *Manager) ExportThread(ctx context.Context, id string) (*ThreadMigration
 
 	// Queue
 	qRows, err := m.db.QueryContext(ctx, `
-		SELECT run_id, position, text, files, sender_thread_id, created_at
+		SELECT run_id, position, text, files, sender_thread_id, created_at, question_id
 		FROM thread_queue WHERE thread_id = ? ORDER BY position ASC`, id)
 	if err != nil {
 		return nil, err
 	}
 	for qRows.Next() {
 		var q MigratedQueueItem
-		if err := qRows.Scan(&q.RunID, &q.Position, &q.Text, &q.Files, &q.SenderThreadID, &q.CreatedAt); err != nil {
+		if err := qRows.Scan(&q.RunID, &q.Position, &q.Text, &q.Files, &q.SenderThreadID, &q.CreatedAt, &q.Question); err != nil {
 			qRows.Close()
 			return nil, err
 		}
 		pkg.Queue = append(pkg.Queue, q)
 	}
 	qRows.Close()
+
+	if pkg.Questions, err = m.exportQuestions(ctx, id); err != nil {
+		return nil, err
+	}
 
 	// Git state (for code threads with a workspace)
 	if t.Mode != "chat" && worktreePath != "" {
@@ -266,6 +272,7 @@ func (m *Manager) ImportThread(ctx context.Context, pkg *ThreadMigrationPackage,
 		`DELETE FROM thread_messages WHERE thread_id = ?`,
 		`DELETE FROM thread_events WHERE thread_id = ?`,
 		`DELETE FROM thread_queue WHERE thread_id = ?`,
+		`DELETE FROM thread_questions WHERE thread_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, stmt, id); err != nil {
 			rollbackGit()
@@ -315,13 +322,18 @@ func (m *Manager) ImportThread(ctx context.Context, pkg *ThreadMigrationPackage,
 
 	for _, q := range pkg.Queue {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO thread_queue (thread_id, run_id, position, text, files, sender_thread_id, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			id, q.RunID, q.Position, q.Text, q.Files, q.SenderThreadID, q.CreatedAt,
+			INSERT INTO thread_queue (thread_id, run_id, position, text, files, sender_thread_id, created_at, question_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, q.RunID, q.Position, q.Text, q.Files, q.SenderThreadID, q.CreatedAt, q.Question,
 		); err != nil {
 			rollbackGit()
 			return nil, err
 		}
+	}
+
+	if err := importQuestions(ctx, tx, id, pkg.Questions); err != nil {
+		rollbackGit()
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -338,6 +350,7 @@ func (m *Manager) CleanupMigratedSource(ctx context.Context, id, srcWorktree str
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err == nil {
 		_, _ = tx.ExecContext(ctx, `DELETE FROM thread_queue WHERE thread_id = ?`, id)
+		_, _ = tx.ExecContext(ctx, `DELETE FROM thread_questions WHERE thread_id = ?`, id)
 		_, _ = tx.ExecContext(ctx, `DELETE FROM thread_events WHERE thread_id = ?`, id)
 		_, _ = tx.ExecContext(ctx, `DELETE FROM thread_messages WHERE thread_id = ?`, id)
 		_, _ = tx.ExecContext(ctx, `DELETE FROM thread_runtime WHERE thread_id = ?`, id)

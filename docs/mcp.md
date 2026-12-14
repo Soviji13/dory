@@ -38,7 +38,7 @@ El catálogo de Dory se filtra según el modo del hilo ([ADR-055](adr/adr-055-mo
 | `artifacts` | Artefactos, documentos, pizarras y PDF | sí | sí |
 | `memories` | `remember`, `recall`, `search` | sí | sí |
 | `skills` | Catálogo y edición de skills | sí | sí |
-| `ui` | `ask_user`, `request_secret`, `html_preview`, `render_html`, `show_image`, `generate_image` | sí | sí |
+| `ui` | `ask_user`, `ask_user_async`, `request_secret`, `html_preview`, `render_html`, `show_image`, `generate_image` | sí | sí |
 | `diagnostics` | `dory_diagnostics`, `dory_screenshot` | sí | sí |
 | `services` | `start_service`, `list_services`, `stop_service` | sí | no |
 | `threads` | `list_models`, `list_threads`, `get_thread`, `thread_configure`, `thread_send`, `thread_create`, `list_environments`, `subagent_*`, `thread_stop`, `thread_archive` | sí | sí |
@@ -59,7 +59,7 @@ Con el ajuste **Cargar herramientas bajo demanda** activado (`mcp_deferred_tools
 | OpenCode v2 | Igual que Codex: `?tools=deferred` |
 | Antigravity | Igual que Codex: `?tools=deferred` |
 
-El núcleo son doce herramientas que casi todo turno necesita: `get_task`, `ensure_thread_task`, `save_task`, `plan_read`, `plan_write`, `plan_edit`, `recall`, `remember`, `search`, `ask_user`, `request_secret` y `create_issue`. Con la exposición diferida se registran siempre que su ámbito incluya el modo del hilo, junto a las dos herramientas de búsqueda.
+El núcleo son trece herramientas que casi todo turno necesita: `get_task`, `ensure_thread_task`, `save_task`, `plan_read`, `plan_write`, `plan_edit`, `recall`, `remember`, `search`, `ask_user`, `ask_user_async`, `request_secret` y `create_issue`. Con la exposición diferida se registran siempre que su ámbito incluya el modo del hilo, junto a las dos herramientas de búsqueda.
 
 - `tool_search` busca en el catálogo que no está cargado. Su descripción es un índice ligero con cada grupo visible, su número de herramientas y su propósito (`tasks`, `pulls`, `plans`, `artifacts`, `memory`, `skills`, `ui`, `services`, `threads`, `terminal`, `browser`, `devices`). Acepta palabras — coincidencia léxica sin dependencias sobre nombre, grupo, descripción y propiedades del esquema — o `select:nombre1,nombre2` para pedir herramientas exactas. Devuelve hasta 5 por defecto (20 como máximo) con su esquema de entrada y cuántas quedaron fuera.
 - `tool_call` ejecuta una de esas herramientas con `{name, arguments}`. Solo acepta herramientas visibles en el modo del hilo, aplica el mismo control de ámbitos que la llamada directa y devuelve el resultado con su recibo cuando la herramienta escribe. Una herramienta inexistente o fuera del modo responde `not_found`.
@@ -110,6 +110,7 @@ El filtrado por modo es el mismo en la exposición completa y en la diferida. Un
 | `recall` | Busca memorias por texto, proyecto, labels o tipo; filtra antes de limitar y devuelve 8 por defecto (`limit`). Con `id` lee una memoria completa |
 | `search` | Busca en tareas y memorias |
 | `ask_user` | Pregunta al usuario; el hilo queda esperando su respuesta |
+| `ask_user_async` | Publica una pregunta y vuelve al momento con `{"accepted":true,"request_id":"..."}`; el hilo no espera y la respuesta llega después como entrada del usuario ([ADR-060](adr/adr-060-preguntas-asincronas.md)) |
 | `html_preview` | Comprueba una página HTML antes de mostrarla: la abre en el Chromium del nodo con el tema de Dory y devuelve una captura PNG, `content_height` y la consola. Acepta `html` o `path` (ruta absoluta `.html`), `width` (728 por defecto) y `light` |
 | `render_html` | Muestra una página HTML (`html` o `path`, `title`, `height`) en el hilo, encima de la respuesta, para maquetas o páginas interactivas que los bloques Markdown `mermaid` y `vega-lite` ([ADR-053](adr/adr-053-visuales-mermaid-vega-lite.md)) no pueden expresar. Se guarda como adjunto del hilo en `<datos>/attachments/<hilo>/`; el mensaje solo lleva `{attachment_id, title, height}` y la web la carga de `GET /api/threads/{id}/renders/{id}` en un iframe aislado (`sandbox="allow-scripts allow-popups"`, también como CSP) que ajusta la altura al contenido. Hasta 512 000 bytes |
 | `show_image` | Muestra una imagen local o generada (`path`, `title` opcional) en el hilo como tarjeta inline con visor a pantalla completa, apertura y descarga. Valida el tipo MIME (`png`, `jpg`, `webp`, `gif`, `avif`, `svg`), la guarda como adjunto del hilo en `<datos>/attachments/<hilo>/` y devuelve `{image_render: {attachment_id, name, title}}` |

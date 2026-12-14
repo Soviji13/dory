@@ -1,0 +1,351 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/migueel15/dory/internal/data"
+	"github.com/migueel15/dory/internal/harness"
+)
+
+// holder is a provider whose turn runs until the test releases it. With
+// deliver set its session also takes answers while it runs.
+type holder struct {
+	release chan struct{}
+	deliver chan harness.DeliveryStatus
+	got     chan harness.AsyncAnswer
+}
+
+func (holder) Info() harness.Info                      { return harness.Info{ID: "holder"} }
+func (holder) Detect(context.Context) Status           { return Status{ID: "holder", Installed: true} }
+func (holder) Usage(context.Context) ([]Window, error) { return nil, ErrNoUsage }
+func (h holder) Start(ctx context.Context, _ Turn) (Session, error) {
+	events := make(chan Event, 1)
+	go func() {
+		defer close(events)
+		select {
+		case <-h.release:
+			events <- harness.TurnEnded{Reason: harness.Completed}
+		case <-ctx.Done():
+		}
+	}()
+	s := adapt(events, func(string, [][]string) error { return ErrNoRequest })
+	if h.deliver != nil {
+		return steerable{s, h}, nil
+	}
+	return s, nil
+}
+
+type steerable struct {
+	Session
+	h holder
+}
+
+func (s steerable) DeliverAsyncAnswer(_ context.Context, a harness.AsyncAnswer) harness.DeliveryStatus {
+	s.h.got <- a
+	return <-s.h.deliver
+}
+
+func startHolder(t *testing.T, h holder) (*Manager, *data.Store, string, string) {
+	t.Helper()
+	ctx := context.Background()
+	m, store := manager(t, 0)
+	m.registry.Register(h)
+	th, _ := registerTestThread(ctx, m, data.Thread{Provider: "holder"})
+	if err := m.Send(ctx, th.ID, "empieza"); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, store, th.ID, "working")
+	id, err := m.AskAsync(ctx, th.ID, []Question{{Question: "¿Resolución?", Options: []harness.Option{{Label: "1080p"}, {Label: "1440p"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, store, th.ID, id
+}
+
+func state(t *testing.T, m *Manager, thread, id string) string {
+	t.Helper()
+	q, err := m.question(context.Background(), thread, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q.State
+}
+
+func TestAsyncQuestionDoesNotWaitAndQueuesItsAnswer(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{})}
+	m, store, thread, id := startHolder(t, h)
+	if reqs, _ := m.Requests(ctx, thread); len(reqs) != 0 {
+		t.Fatalf("requests: %+v", reqs)
+	}
+	wait(t, store, thread, "working")
+
+	if err := m.Answer(ctx, thread, id, [][]string{{""}}); err == nil {
+		t.Fatal("an empty answer was taken")
+	}
+	answer := [][]string{{"1440p"}}
+	if err := m.Answer(ctx, thread, id, answer); err != nil {
+		t.Fatal(err)
+	}
+	queue := m.Queue(thread)
+	if len(queue) != 1 || queue[0].Question != id || state(t, m, thread, id) != questionQueued {
+		t.Fatalf("queue: %+v", queue)
+	}
+	// The same answer again is not a second delivery; another one conflicts.
+	if err := m.Answer(ctx, thread, id, answer); err != nil || len(m.Queue(thread)) != 1 {
+		t.Fatalf("repeat: %v", err)
+	}
+	if err := m.Answer(ctx, thread, id, [][]string{{"1080p"}}); !errors.Is(err, errAnswered) {
+		t.Fatalf("conflict: %v", err)
+	}
+	if err := m.EditQueued(ctx, thread, queue[0].RunID, "otra cosa"); err == nil {
+		t.Fatal("a queued answer was edited")
+	}
+	if err := m.Interrupt(ctx, thread); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, store, thread, "idle")
+	if got := state(t, m, thread, id); got != questionCancelled || len(m.Queue(thread)) != 0 {
+		t.Fatalf("after interrupt: %s", got)
+	}
+}
+
+func TestAsyncAnswerGoesIntoTheRunningTurn(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{}), deliver: make(chan harness.DeliveryStatus), got: make(chan harness.AsyncAnswer)}
+	m, store, thread, id := startHolder(t, h)
+	if err := m.Answer(ctx, thread, id, [][]string{{"1440p"}}); err != nil {
+		t.Fatal(err)
+	}
+	a := <-h.got
+	if a.Native || a.Questions[0].Answer[0] != "1440p" {
+		t.Fatalf("delivery: %+v", a)
+	}
+	updates, stop := m.Subscribe(thread)
+	defer stop()
+	h.deliver <- harness.DeliveryAdmitted
+	for u := range updates {
+		if u.Message != nil && u.Message.Status == questionDelivered {
+			break
+		}
+	}
+	close(h.release)
+	wait(t, store, thread, "idle")
+	msgs, _ := m.Messages(ctx, thread)
+	users := 0
+	for _, msg := range msgs {
+		if msg.Role == "user" {
+			users++
+		}
+	}
+	if users != 1 || len(m.Queue(thread)) != 0 {
+		t.Fatalf("an extra turn: %+v", msgs)
+	}
+}
+
+func TestAsyncQuestionBelongsToItsThread(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{})}
+	m, store, _, id := startHolder(t, h)
+	other, _ := registerTestThread(ctx, m, data.Thread{Provider: "holder"})
+	if err := m.Answer(ctx, other.ID, id, [][]string{{"1440p"}}); !errors.Is(err, ErrNoRequest) {
+		t.Fatalf("other thread: %v", err)
+	}
+	close(h.release)
+	_ = store
+}
+
+func TestAsyncAnswerAfterTheTurnStartsOne(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{}, 1)}
+	m, store, thread, id := startHolder(t, h)
+	h.release <- struct{}{}
+	wait(t, store, thread, "idle")
+	if err := m.Answer(ctx, thread, id, [][]string{{"1440p"}}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, store, thread, "working")
+	h.release <- struct{}{}
+	wait(t, store, thread, "idle")
+	if got := state(t, m, thread, id); got != questionDelivered {
+		t.Fatalf("state: %s", got)
+	}
+}
+
+// ending is a provider whose second turn ends as told, before any output.
+type ending struct {
+	holder
+	end harness.TurnEnded
+}
+
+func (e ending) Start(ctx context.Context, t Turn) (Session, error) {
+	if !t.ReportAdmission {
+		return e.holder.Start(ctx, t)
+	}
+	events := make(chan Event, 1)
+	events <- e.end
+	close(events)
+	return adapt(events, func(string, [][]string) error { return ErrNoRequest }), nil
+}
+
+func TestStartingATurnIsNotDelivery(t *testing.T) {
+	for want, end := range map[string]harness.TurnEnded{
+		questionFailed:    {Reason: harness.Failed, NotSent: true},
+		questionUncertain: {Reason: harness.Failed},
+	} {
+		ctx := context.Background()
+		h := holder{release: make(chan struct{}, 1)}
+		m, store := manager(t, 0)
+		m.registry.Register(ending{h, end})
+		th, _ := registerTestThread(ctx, m, data.Thread{Provider: "holder"})
+		if err := m.Send(ctx, th.ID, "empieza"); err != nil {
+			t.Fatal(err)
+		}
+		wait(t, store, th.ID, "working")
+		id, err := m.AskAsync(ctx, th.ID, []Question{{Question: "¿Cuál?"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.release <- struct{}{}
+		wait(t, store, th.ID, "idle")
+		if err := m.Answer(ctx, th.ID, id, [][]string{{"A"}}); err != nil {
+			t.Fatal(err)
+		}
+		wait(t, store, th.ID, "error")
+		if got := state(t, m, th.ID, id); got != want {
+			t.Errorf("state %s, want %s", got, want)
+		}
+	}
+}
+
+func TestAnswerStaysQueuedWhenItCannotLeaveTheQueue(t *testing.T) {
+	for name, busy := range map[string]bool{"after the turn": true, "idle thread": false} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			h := holder{release: make(chan struct{}, 1)}
+			m, store, thread, id := startHolder(t, h)
+			// Storing the queue deletes its rows: that write now fails once
+			// there is one, while adding the first entry still works.
+			block := func() {
+				if _, err := m.db.ExecContext(ctx, `CREATE TRIGGER block_queue BEFORE DELETE ON thread_queue BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !busy {
+				h.release <- struct{}{}
+				wait(t, store, thread, "idle")
+				block()
+			}
+			if err := m.Answer(ctx, thread, id, [][]string{{"1440p"}}); err != nil {
+				t.Fatal(err)
+			}
+			if busy {
+				block()
+				h.release <- struct{}{}
+				wait(t, store, thread, "idle")
+			}
+			queue := m.Queue(thread)
+			if len(queue) != 1 || queue[0].Question != id || m.Running(thread) || state(t, m, thread, id) != questionQueued {
+				t.Fatalf("queue %+v, state %s", queue, state(t, m, thread, id))
+			}
+			if _, err := m.db.ExecContext(ctx, `DROP TRIGGER block_queue`); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.SteerQueued(ctx, thread, queue[0].RunID); err != nil {
+				t.Fatal(err)
+			}
+			h.release <- struct{}{}
+			wait(t, store, thread, "idle")
+			if got := state(t, m, thread, id); got != questionDelivered || len(m.Queue(thread)) != 0 {
+				t.Fatalf("state %s", got)
+			}
+		})
+	}
+}
+
+func TestCancelledAnswerIsNeverSent(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{}, 1)}
+	m, store, thread, id := startHolder(t, h)
+	if err := m.Answer(ctx, thread, id, [][]string{{"1440p"}}); err != nil {
+		t.Fatal(err)
+	}
+	run := m.Queue(thread)[0].RunID
+	restart := func() {
+		m.runnersMu.Lock()
+		delete(m.runners, thread)
+		m.runnersMu.Unlock()
+		if err := m.recoverQuestions(ctx); err != nil {
+			t.Fatal(err)
+		}
+		m.loadQueues(ctx)
+	}
+	exec := func(query string, args ...any) {
+		if _, err := m.db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TRIGGER block_queue BEFORE DELETE ON thread_queue BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	if err := m.CancelQueued(ctx, thread, run); err == nil {
+		t.Fatal("cancel was confirmed")
+	}
+	if err := m.Interrupt(ctx, thread); err == nil {
+		t.Fatal("interrupt confirmed the cancellation")
+	}
+	wait(t, store, thread, "idle")
+	if state(t, m, thread, id) != questionQueued || len(m.Queue(thread)) != 1 || m.Running(thread) {
+		t.Fatalf("state %s, queue %+v", state(t, m, thread, id), m.Queue(thread))
+	}
+	restart()
+	if state(t, m, thread, id) != questionQueued || len(m.Queue(thread)) != 1 {
+		t.Fatalf("after restart: %s", state(t, m, thread, id))
+	}
+	exec(`DROP TRIGGER block_queue`)
+	if err := m.CancelQueued(ctx, thread, run); err != nil {
+		t.Fatal(err)
+	}
+	// A row left behind by an older half-done cancellation.
+	exec(`INSERT INTO thread_queue(thread_id, run_id, position, text, files, sender_thread_id, created_at, question_id) VALUES (?, ?, 0, 'x', 'null', '', '', ?)`, thread, run, id)
+	restart()
+	if len(m.Queue(thread)) != 0 || state(t, m, thread, id) != questionCancelled {
+		t.Fatalf("stale entry came back: %+v", m.Queue(thread))
+	}
+	if err := m.SteerQueued(ctx, thread, run); err == nil || m.Running(thread) {
+		t.Fatal("a cancelled answer was sent")
+	}
+}
+
+func TestRewoundQuestionsDoNotComeBack(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{}, 1)}
+	m, store, thread, queued := startHolder(t, h)
+	open, err := m.AskAsync(ctx, thread, []Question{{Question: "¿Formato?"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Answer(ctx, thread, queued, [][]string{{"1440p"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.ExecContext(ctx, `DELETE FROM thread_messages WHERE thread_id = ? AND role = ?`, thread, asyncQuestionRole); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.do(thread, &command{kind: cmdDropRewound, ctx: ctx}).err; err != nil {
+		t.Fatal(err)
+	}
+	h.release <- struct{}{}
+	wait(t, store, thread, "idle")
+	var cards int
+	if err := m.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM thread_messages WHERE thread_id = ? AND role = ?`, thread, asyncQuestionRole).Scan(&cards); err != nil {
+		t.Fatal(err)
+	}
+	if cards != 0 || len(m.Queue(thread)) != 0 || m.Running(thread) {
+		t.Fatalf("%d cards, queue %+v", cards, m.Queue(thread))
+	}
+	for _, id := range []string{queued, open} {
+		if got := state(t, m, thread, id); got != questionCancelled {
+			t.Fatalf("state %s", got)
+		}
+	}
+}

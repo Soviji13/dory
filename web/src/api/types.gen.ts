@@ -802,6 +802,7 @@ export type Queued = {
   "text": string;
   "files"?: Attachment[];
   "sender_thread_id"?: string;
+  "question_id"?: string;
 };
 
 export type ReportedSettings = {
@@ -828,7 +829,7 @@ export type RepositoryLocation = {
   "archived_at": string | null;
 };
 
-export type Role = "user" | "assistant" | "reasoning" | "tool" | "plan" | "question" | "system" | "interrupt" | "clear" | "model-change" | "changes";
+export type Role = "user" | "assistant" | "reasoning" | "tool" | "plan" | "question" | "system" | "interrupt" | "clear" | "model-change" | "changes" | "async-question";
 
 export type SecretField = {
   "name": string;

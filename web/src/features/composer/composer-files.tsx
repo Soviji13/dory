@@ -10,6 +10,8 @@ export type ComposerFilesOptions = {
   initialFiles?: File[];
   previewUrl?: (attachment: Attachment) => string;
   onPdfDrop?: (file: File) => void;
+  // keepPdf attaches a PDF like any file instead of handing it to onPdfDrop.
+  keepPdf?: () => boolean;
   round?: boolean;
 };
 
@@ -40,7 +42,7 @@ export function useComposerFiles(upload?: (file: File) => Promise<Attachment>, o
   const picker = useRef<HTMLInputElement>(null);
   const add = (list: FileList | File[]) => {
     for (const file of Array.from(list)) {
-      if (options?.onPdfDrop && (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
+      if (options?.onPdfDrop && !options.keepPdf?.() && (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
         options.onPdfDrop(file);
         continue;
       }
@@ -89,5 +91,5 @@ export function useComposerFiles(upload?: (file: File) => Promise<Attachment>, o
       <Paperclip weight="regular" className="size-4" />
     </button>
   </>;
-  return { files, add, remove, clear, uploading, formProps, tray, attachButton };
+  return { files, add, remove, clear, replace: setFiles, uploading, formProps, tray, attachButton };
 }

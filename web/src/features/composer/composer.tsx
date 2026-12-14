@@ -21,7 +21,7 @@ import { modeFeatures,threadMode } from "../../thread-mode";
 import { QuestionPanel,askAnswerText,openAsk,useQuestionFlow } from "../chat/question-card";
 import type { DraftQuote } from "../chat/quote-selection";
 import { SecretPanel } from "../chat/secret-card";
-import { useComposerFiles } from "./composer-files";
+import { useComposerFiles, type DraftFile } from "./composer-files";
 import { PdfComposerActions, PdfUploadBanner, WhiteboardComposerActions, useActiveBoard, useActivePdfContext } from "../artifacts/pdf-page-chip";
 import { formatPdfPageContext, uploadPdfArtifact } from "../artifacts/pdf-utils";
 import { formatDraftQuote,paintTokens,quoteLabel,tokenRanges,type Token,type Tokens } from "./composer-tokens";
@@ -76,7 +76,10 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
   const activePdf = useActivePdfContext(t.id);
   const activeBoard = useActiveBoard(t.id);
   // Each file uploads as soon as it is added; the message carries the results.
+  // While a question is on the box, its files are the answer's.
+  const askingRef = useRef(false);
   const attach = useComposerFiles((file) => api.upload(t.id, file), {
+    keepPdf: () => askingRef.current,
     initial: getThreadDraft(t.id)?.files,
     previewUrl: (a) => api.attachmentUrl(t.id, a.id),
     round: chatMode,
@@ -272,15 +275,41 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
   const native = t.requests?.find((r) => r.questions?.length);
   const ask = native ? undefined : openAsk(t.messages);
   const question = native ?? ask;
+  // Files stay with the question they were added to while the user moves
+  // between the questions of a request.
+  const stepFiles = useRef(new Map<number, DraftFile[]>());
+  const shown = useRef({ id: "", step: 0 });
+  const filesRef = useRef(files);
+  filesRef.current = files;
   const reply = useAnswerQuestion(t.id, native?.id, (answers) => askAnswerText(ask!.questions, answers), {
-    onSuccess: () => { onSent(); return qc.invalidateQueries({ queryKey: key }); },
+    onSuccess: () => {
+      stepFiles.current.clear();
+      attach.clear();
+      onSent();
+      return qc.invalidateQueries({ queryKey: key });
+    },
   });
-  const flow = useQuestionFlow(question?.id ?? "", question?.questions ?? [], (answers, files) => reply.mutate({ answers, files }));
+  const flow = useQuestionFlow(question?.id ?? "", question?.questions ?? [], (answers, cancelled) => reply.mutate({
+    answers,
+    files: answers.map((_, i) => cancelled ? [] : (i === shown.current.step ? filesRef.current : stepFiles.current.get(i) ?? []).flatMap((f) => (f.done ? [f.done.id] : []))),
+  }));
+  const replaceFiles = attach.replace;
+  useLayoutEffect(() => {
+    const id = question?.id ?? "";
+    const prev = shown.current;
+    if (prev.id !== id) stepFiles.current.clear();
+    else if (prev.step !== flow.step) {
+      stepFiles.current.set(prev.step, filesRef.current);
+      replaceFiles(stepFiles.current.get(flow.step) ?? []);
+    }
+    shown.current = { id, step: flow.step };
+  }, [question?.id, flow.step, replaceFiles]);
   const secret = t.requests?.find((r) => r.kind === "secret" && r.secret);
   const answerSecret = useAnswerSecret(t.id, secret?.id, {
     onSuccess: () => qc.invalidateQueries({ queryKey: key }),
   });
   const asking = !!question && !!flow.q;
+  askingRef.current = asking;
   const planQueued = t.queue.some((item) => item.text.includes(`<dory-context kind="plan" thread="${t.id}">`));
   const canPlan = features.tasks && t.local && !asking && !dictating && !planning.isPending && !send.isPending && !planQueued;
   useCommand("plan", () => { if (canPlan) planning.mutate(); }, canPlan);
@@ -353,17 +382,17 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
   // answerDraft gives what the box holds (typed, dictated, files) as the free
   // answer of the current question; submitting empty leaves it unanswered.
   const answerDraft = (draft: string) => {
-    const fileIds = files.flatMap((file) => file.done ? [file.done.id] : []);
     const answer = draft.trim();
     if (reply.isPending || uploading) return;
-    if (!answer && !fileIds.length) {
-      flow.answer(flow.multi ? flow.picked : [], []);
+    const attached = files.some((file) => file.done);
+    if (!answer) {
+      // Files alone keep the chosen options, if any.
+      flow.answer(attached && !flow.picked.length ? "(ver adjuntos)" : flow.multi || attached ? flow.picked : []);
       return;
     }
-    flow.answer(answer || "(ver adjuntos)", fileIds);
+    flow.answer(answer);
     setText("");
     setTokens({});
-    attach.clear();
   };
   const sendDraft = (draft: string, steer = false) => {
     if (asking) { answerDraft(draft); return; }
@@ -447,7 +476,7 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
         <MobileComposer form={formProps} active={dictation.active || !!text} left={chatMode ? attach.attachButton : undefined} top={<>
         {secret ? <SecretPanel key={secret.id} request={secret} busy={answerSecret.isPending} error={answerSecret.error}
           onSend={(values) => answerSecret.mutate({ values })} onDecline={() => answerSecret.mutate({ decline: true })} />
-          : asking && <QuestionPanel flow={flow} busy={reply.isPending} error={reply.error} />}
+          : asking && <QuestionPanel flow={flow} busy={reply.isPending || uploading} error={reply.error} />}
         {!dictation.active && suggest.menu}
         {codeTip.card}
         {quoteTray}
@@ -514,7 +543,7 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
         {header}
         {secret ? <SecretPanel key={secret.id} request={secret} busy={answerSecret.isPending} error={answerSecret.error}
           onSend={(values) => answerSecret.mutate({ values })} onDecline={() => answerSecret.mutate({ decline: true })} />
-          : asking && <QuestionPanel flow={flow} busy={reply.isPending} error={reply.error} />}
+          : asking && <QuestionPanel flow={flow} busy={reply.isPending || uploading} error={reply.error} />}
         {!dictation.active && suggest.menu}
         {codeTip.card}
         {quoteTray}
@@ -575,7 +604,7 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
         {header}
         {secret ? <SecretPanel key={secret.id} request={secret} busy={answerSecret.isPending} error={answerSecret.error}
           onSend={(values) => answerSecret.mutate({ values })} onDecline={() => answerSecret.mutate({ decline: true })} />
-          : asking && <QuestionPanel flow={flow} busy={reply.isPending} error={reply.error} />}
+          : asking && <QuestionPanel flow={flow} busy={reply.isPending || uploading} error={reply.error} />}
         {!dictation.active && suggest.menu}
         {codeTip.card}
         {quoteTray}
