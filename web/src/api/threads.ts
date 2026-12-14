@@ -7,7 +7,7 @@ export type NewThread = {
   runtime_mode?: Thread["runtime_mode"]; mode?: "code" | "chat"; title?: string; kind?: Thread["kind"]; text?: string; worktree?: boolean; branch?: string; base_branch?: string; worktree_path?: string;
 };
 export type Launch = { node?: string; provider: string; model?: string; effort?: string; runtime_mode?: Thread["runtime_mode"]; base_branch?: string; text?: string };
-export type ThreadActionName = "rename" | "pin" | "unpin" | "read" | "unread" | "settle" | "unsettle" | "snooze" | "unsnooze" | "link" | "archive" | "archive_subagents" | "unarchive" | "delete";
+export type ThreadActionName = "rename" | "pin" | "unpin" | "read" | "unread" | "settle" | "unsettle" | "snooze" | "unsnooze" | "link" | "move_project" | "archive" | "archive_subagents" | "unarchive" | "delete";
 
 // ArchiveFailure is a thread of the group that could not be archived.
 export type ArchiveFailure = { thread_id: string; title: string; error: string };
@@ -32,6 +32,7 @@ export type ThreadActionBody = {
   title?: string;
   until?: string;
   task_id?: string;
+  project_id?: string;
   keep_worktree?: boolean;
   allow_interrupt?: boolean;
   expected_active_ids?: string[];

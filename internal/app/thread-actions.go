@@ -8,6 +8,8 @@ import (
 
 	"github.com/migueel15/dory/internal/apperr"
 	"github.com/migueel15/dory/internal/data"
+	"github.com/migueel15/dory/internal/domain/threadmode"
+	"github.com/migueel15/dory/internal/mesh/peerapi"
 	"github.com/migueel15/dory/internal/oplog"
 	"github.com/migueel15/dory/internal/runtime"
 	"github.com/migueel15/dory/internal/workspace"
@@ -144,4 +146,60 @@ func (s *Threads) Delete(ctx context.Context, id string, keepWorktree bool) erro
 	targets = append(targets, oplog.Target{Entity: "thread", ID: t.ID})
 	_, err = s.Store.Purge(ctx, oplog.PurgeManual, targets)
 	return err
+}
+
+// MoveProject assigns a project (and its workspace/worktree when the project
+// has a repository or folder) to a standalone code thread that does not yet
+// belong to any project or branch.
+func (s *Threads) MoveProject(ctx context.Context, id, projectID string) (data.Thread, error) {
+	projectID = strings.TrimSpace(projectID)
+	if projectID == "" {
+		return data.Thread{}, data.ErrInvalid.Msgf("project_id is required")
+	}
+	t, err := s.Store.Thread(ctx, id)
+	if err != nil {
+		return data.Thread{}, err
+	}
+	if t.NodeID != s.Node {
+		return data.Thread{}, apperr.New(apperr.NodeOffline, "the thread must be moved on its owner node").With("thread", true)
+	}
+	if threadmode.Of(t.Mode) != threadmode.Code {
+		return data.Thread{}, data.ErrInvalid.Msgf("a chat thread cannot be moved to a project")
+	}
+	if (t.ProjectID != nil && *t.ProjectID != "") || t.Branch != "" {
+		return data.Thread{}, data.ErrInvalid.Msgf("the thread already belongs to a project or has a worktree")
+	}
+	if s.Runtime.Running(id) {
+		return data.Thread{}, apperr.New(apperr.Busy, "wait for the running turn to finish before moving the thread")
+	}
+	repositoryID, repo, err := RepositoryCheckout(ctx, s.Store, &projectID, "")
+	if err != nil {
+		return data.Thread{}, err
+	}
+	defaults := s.Settings.ThreadSettings()
+	t.ProjectID = &projectID
+	in := CreateThread{CreateThreadRequest: peerapi.CreateThreadRequest{ProjectID: &projectID, RepositoryID: repositoryID, Title: t.Title}}
+	var prepared preparedWorkspace
+	if repositoryID == "" && repo != "" {
+		prepared, err = s.prepareFolder(ctx, &t, in, repo, defaults)
+	} else if repo != "" {
+		prepared, err = s.prepareWorkspace(ctx, &t, in, repo, defaults)
+	}
+	if err != nil {
+		return data.Thread{}, err
+	}
+	if prepared.dir != "" {
+		if err := s.Runtime.RebindWorkspace(ctx, t.ID, t.Provider, prepared.dir, prepared.base); err != nil {
+			return data.Thread{}, errors.Join(err, s.undoWorkspace(ctx, prepared))
+		}
+	}
+	fields := data.Fields{"project_id": projectID}
+	if t.Branch != "" {
+		fields["branch"] = t.Branch
+	}
+	updated, err := s.Store.PatchThread(ctx, t.ID, fields)
+	if err != nil {
+		return data.Thread{}, errors.Join(err, s.undoWorkspace(ctx, prepared))
+	}
+	return updated, nil
 }

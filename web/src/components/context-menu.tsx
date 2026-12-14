@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-export type ContextAction = { label: string; icon?: ReactNode; run?: () => void; content?: ReactNode; children?: ContextAction[]; disabled?: boolean; danger?: boolean; separated?: boolean };
+export type ContextAction = { label: string; title?: string; icon?: ReactNode; run?: () => void; content?: ReactNode; children?: ContextAction[]; disabled?: boolean; danger?: boolean; separated?: boolean };
 
 type SubState = { label: string; actions: ContextAction[]; anchor: DOMRect };
 
@@ -112,11 +112,11 @@ export function ContextMenu({ x, y, actions, onClose, label = "Acciones del item
           requestAnimationFrame(() => subRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
         }
       }}>
-      {actions.map((action) => <div key={action.label} className={action.separated ? "mt-1 border-t border-slate-200 pt-1 dark:border-border" : undefined}>
+      {actions.map((action) => <div key={action.label} title={action.title} className={action.separated ? "mt-1 border-t border-slate-200 pt-1 dark:border-border" : undefined}>
         {action.content ? <div onClick={onClose}>{action.content}</div> : <button role="menuitem" aria-haspopup={action.children ? "menu" : undefined} aria-expanded={action.children ? sub?.label === action.label : undefined}
           disabled={action.disabled} className={itemClass(action, sub?.label === action.label)}
-          onMouseEnter={(e) => { if (action.children) openSub(action, e.currentTarget); }}
-          onClick={(e) => { if (action.children) openSub(action, e.currentTarget); else { onClose(); action.run?.(); } }}>
+          onMouseEnter={(e) => { if (action.children && !action.disabled) openSub(action, e.currentTarget); }}
+          onClick={(e) => { if (action.disabled) return; if (action.children) openSub(action, e.currentTarget); else { onClose(); action.run?.(); } }}>
           {action.icon && <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center opacity-70">{action.icon}</span>}
           <span className="min-w-0 flex-1 truncate">{action.label}</span>
           {action.children && <span aria-hidden="true" className="opacity-60">›</span>}

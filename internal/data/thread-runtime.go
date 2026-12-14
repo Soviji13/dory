@@ -55,3 +55,8 @@ func (s *Store) ArchiveThread(ctx context.Context, id string) error {
 		return err
 	})
 }
+
+// PatchThread applies a replicated patch to a thread row.
+func (s *Store) PatchThread(ctx context.Context, id string, fields Fields) (Thread, error) {
+	return s.Threads().Patch(ctx, id, fields)
+}

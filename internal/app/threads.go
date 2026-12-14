@@ -50,6 +50,7 @@ type ThreadStore interface {
 	ThreadIncludingArchived(context.Context, string) (data.Thread, error)
 	ChildThreads(context.Context, string, bool) ([]data.Thread, error)
 	ArchiveThread(context.Context, string) error
+	PatchThread(context.Context, string, data.Fields) (data.Thread, error)
 	Purge(context.Context, string, []oplog.Target) (int, error)
 }
 
@@ -58,6 +59,7 @@ type ThreadRuntime interface {
 	ResolveSettings(context.Context, data.Thread, *runtime.ThreadSettings) error
 	Register(context.Context, data.Thread, string, string) (data.Thread, error)
 	RegisterExternal(context.Context, data.Thread, runtime.External) (data.Thread, error)
+	RebindWorkspace(context.Context, string, string, string, string) error
 	Send(context.Context, string, string, ...runtime.Attachment) error
 	SendAsync(context.Context, string, string, func(context.Context), ...runtime.Attachment) error
 	Dir(context.Context, string) (string, error)

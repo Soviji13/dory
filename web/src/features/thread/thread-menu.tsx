@@ -5,9 +5,11 @@ import {
   type ArchiveGroupResult, type Thread, type ThreadActionBody, type ThreadActionResponse,
 } from "../../api/client";
 import { qk } from "../../api/queries/keys";
+import { useProjects } from "../../api/queries/hooks";
 import { useThreadAction } from "../../api/queries/threads";
 import { askConfirm, askConfirmWithOption } from "../../components/confirm";
 import { ContextMenu } from "../../components/context-menu";
+import { ProjectIcon } from "../../components/project-icon";
 import { threadMode } from "../../thread-mode";
 
 type MenuThread = Thread & { worktree?: string };
@@ -114,6 +116,7 @@ export function useThreadMenu(
 ) {
   const flow = useArchiveFlow(t);
   const qc = useQueryClient();
+  const projects = useProjects();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -161,8 +164,28 @@ export function useThreadMenu(
   const archive = o.child ? flow.archiveChild : flow.archive;
   const showSubagents = !!t && !t.archived_at && (o.hasChildren || !t.parent_id);
   const deletesWorktree = !o.child && flow.deletesWorktree;
+  const moveDisabledReason = !t ? undefined
+    : t.mode === "chat" ? "Los hilos en modo chat no tienen proyecto ni repositorio"
+    : (t.project_id || t.branch || t.worktree) ? "No se puede mover: este hilo ya tiene un proyecto o worktree asociado"
+    : t.status === "working" ? "Espera a que termine el turno actual para mover el hilo"
+    : !(projects.data?.length) ? "No hay proyectos disponibles"
+    : undefined;
+  const moveProjectAction = !o.child && t && !t.archived_at
+    ? {
+        label: "Mover a proyecto",
+        disabled: !!moveDisabledReason,
+        title: moveDisabledReason,
+        children: moveDisabledReason
+          ? undefined
+          : (projects.data ?? []).map((p) => ({
+              label: p.name,
+              icon: <ProjectIcon project={p} className="size-4" />,
+              run: () => act.mutate({ action: "move_project", project_id: p.id }),
+            })),
+      }
+    : null;
   const menu = at && t ? (
-    <ContextMenu x={at.x} y={at.y} label="Acciones del hilo" onClose={() => setAt(null)} actions={
+    <ContextMenu x={at.x} y={at.y} label="Acciones del hilo" submenuLabel="Mover a proyecto" onClose={() => setAt(null)} actions={
       t.archived_at
         ? [
             { label: "Desarchivar", run: unarchive },
@@ -173,6 +196,7 @@ export function useThreadMenu(
             { label: t.pinned_at ? "Desfijar" : "Fijar", run: () => act.mutate({ action: t.pinned_at ? "unpin" : "pin" }) },
             { label: deletesWorktree ? "Archivar (borra su worktree)" : "Archivar", run: archive },
             ...(showSubagents ? [{ label: "Archivar subagentes", run: flow.archiveSubagents }] : []),
+            ...(moveProjectAction ? [moveProjectAction] : []),
             { label: "Eliminar", run: () => void remove(), danger: true, separated: true },
           ]
     } />
