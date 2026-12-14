@@ -57,6 +57,7 @@ type ThreadRuntime interface {
 	Register(context.Context, data.Thread, string, string) (data.Thread, error)
 	RegisterExternal(context.Context, data.Thread, runtime.External) (data.Thread, error)
 	Send(context.Context, string, string, ...runtime.Attachment) error
+	SendAsync(context.Context, string, string, func(context.Context), ...runtime.Attachment) error
 	Dir(context.Context, string) (string, error)
 	WorktreeUse(context.Context, string, string) (runtime.WorktreeUse, error)
 	CanSpawn(context.Context, data.Thread) error
@@ -179,16 +180,26 @@ func (s *Threads) Create(ctx context.Context, in CreateThread) (data.Thread, err
 	if err != nil {
 		return data.Thread{}, errors.Join(err, s.undoWorkspace(ctx, prepared))
 	}
+	var autoPull func(context.Context)
 	if profile.Workspace && defaults.AutoPull && t.Branch != "" && prepared.dir != "" {
-		if err := s.Workspace.Pull(ctx, prepared.dir, t.Branch); errors.Is(err, workspace.ErrDirtyWorktree) {
-			if s.Notices != nil {
-				s.Notices.Emit(ctx, "branch.not_synced", t.ID, "", i18n.Textf("push.branch.not_synced.body", t.Branch), "/threads/"+t.ID)
+		dir, branch, threadID := prepared.dir, t.Branch, t.ID
+		autoPull = func(pctx context.Context) {
+			if err := s.Workspace.Pull(pctx, dir, branch); errors.Is(err, workspace.ErrDirtyWorktree) {
+				if s.Notices != nil {
+					s.Notices.Emit(pctx, "branch.not_synced", threadID, "", i18n.Textf("push.branch.not_synced.body", branch), "/threads/"+threadID)
+				}
+			} else if err != nil {
+				log.Printf("threads: auto-pull %s: %v", branch, err)
 			}
-		} else if err != nil {
-			log.Printf("threads: auto-pull %s: %v", t.Branch, err)
 		}
 	}
-	return t, s.sendInitial(ctx, t, in.Text)
+	if strings.TrimSpace(in.Text) == "" {
+		if autoPull != nil {
+			go autoPull(context.WithoutCancel(ctx))
+		}
+		return t, nil
+	}
+	return t, s.sendInitial(ctx, t, in.Text, autoPull)
 }
 
 func (s *Threads) createRemote(ctx context.Context, in CreateThread) (data.Thread, error) {
@@ -311,13 +322,13 @@ func (s *Threads) applySelection(ctx context.Context, t *data.Thread, choice Mod
 	return nil
 }
 
-func (s *Threads) sendInitial(ctx context.Context, t data.Thread, text string) error {
+func (s *Threads) sendInitial(ctx context.Context, t data.Thread, text string, beforeStart func(context.Context)) error {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
 	var err error
 	if t.NodeID == s.Node {
-		err = s.Runtime.Send(ctx, t.ID, text)
+		err = s.Runtime.SendAsync(ctx, t.ID, text, beforeStart)
 	} else {
 		err = s.Peers.SendMessage(ctx, t.NodeID, t.ID, peerapi.SendMessageRequest{Text: text})
 	}

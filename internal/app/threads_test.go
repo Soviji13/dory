@@ -56,6 +56,13 @@ func (r *testRuntime) Send(_ context.Context, _, _ string, _ ...runtime.Attachme
 	return r.sendErr
 }
 
+func (r *testRuntime) SendAsync(ctx context.Context, _, _ string, beforeStart func(context.Context), _ ...runtime.Attachment) error {
+	if beforeStart != nil {
+		beforeStart(ctx)
+	}
+	return r.sendErr
+}
+
 func (*testRuntime) Dir(context.Context, string) (string, error) { return "/parent", nil }
 
 func (*testRuntime) WorktreeUse(context.Context, string, string) (runtime.WorktreeUse, error) {

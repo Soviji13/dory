@@ -49,7 +49,7 @@ func (s *Threads) Spawn(ctx context.Context, parentID string, in CreateThread) (
 	if err != nil {
 		return child, delegation, createdError(child, err)
 	}
-	return child, delegation, s.sendInitial(ctx, child, prompt)
+	return child, delegation, s.sendInitial(ctx, child, prompt, nil)
 }
 
 // Adopt registers a conversation already running in an external harness.

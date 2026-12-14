@@ -127,6 +127,8 @@ type command struct {
 	queued Queued
 	// steer sends queued ahead of the open turn, which stops for it.
 	steer bool
+	// async returns as soon as the turn is accepted without waiting for the harness to start.
+	async bool
 	run   string
 	text  string
 
@@ -633,7 +635,7 @@ func (r *threadRunner) interrupt(c *command) result {
 // ---- turns
 
 func (r *threadRunner) startNow(c *command) result {
-	return r.begin(c.ctx, c.queued, true)
+	return r.begin(c.ctx, c.queued, !c.async)
 }
 
 // begin starts a turn. The turn outlives the caller's context. Launching the
@@ -654,8 +656,20 @@ func (r *threadRunner) begin(ctx context.Context, q Queued, wait bool) result {
 	if wait {
 		r.starter = make(chan error, 1)
 		res.starting = r.starter
+	} else {
+		q.startedAt = now()
+		q.userSaved = true
+		r.m.setStatus(turnCtx, t.ID, "working", "")
+		r.m.saveUserMessage(turnCtx, t.ID, q, q.startedAt)
 	}
 	go func() {
+		if q.beforeStart != nil {
+			q.beforeStart(turnCtx)
+			if err := turnCtx.Err(); err != nil {
+				r.m.do(r.id, &command{kind: cmdStarted, ctx: turnCtx, thread: t, startErr: err})
+				return
+			}
+		}
 		run, err := r.m.start(turnCtx, t, q)
 		r.m.do(r.id, &command{kind: cmdStarted, ctx: turnCtx, thread: t, started: run, startErr: err})
 	}()
@@ -686,7 +700,9 @@ func (r *threadRunner) started(c *command) result {
 		}
 		r.setState(stateIdle)
 		if starter == nil {
-			r.m.setStatus(context.Background(), r.id, "error", c.startErr.Error())
+			bg := context.Background()
+			r.m.setStatus(bg, r.id, "error", c.startErr.Error())
+			r.m.save(bg, Message{ID: newRunID(), ThreadID: r.id, Role: "system", Text: c.startErr.Error(), Status: "failed", CreatedAt: now()})
 		}
 		answer(c.startErr)
 		return result{}
