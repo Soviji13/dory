@@ -11,6 +11,7 @@ import { ProjectIcon } from "../components/project-icon";
 import { Button,ErrorText,Input,Label,Modal,PageHeader,Select } from "../components/ui";
 import { DictationField } from "../features/composer/dictation-field";
 import { useDictationInProgress } from "../features/composer/local-dictation";
+import { prettyFolderPath, splitDrivePath } from "../lib/folder-path";
 import { setProject } from "../project";
 
 const slugify = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -59,16 +60,37 @@ export function useAllEnvironments() {
 // FolderPicker browses the folders of an environment until one is chosen.
 export function FolderPicker({ env, dir, onDir, onBack, onPick, footer = true }: { env: { id: string; name: string }; dir: string; onDir: (dir: string) => void; onBack?: () => void; onPick: (path: string) => void; footer?: boolean }) {
   const folders = useFolders(env.id, dir, false);
+  const [knownDrives, setKnownDrives] = useState<{ env: string; drives: string[] }>({ env: env.id, drives: [] });
+  useEffect(() => {
+    if (folders.data) setKnownDrives({ env: env.id, drives: folders.data.drives ?? [] });
+  }, [env.id, folders.data]);
+  const drives = folders.data ? (folders.data.drives ?? []) : (knownDrives.env === env.id ? knownDrives.drives : []);
   const home = folders.data?.home;
   const current = folders.data?.path ?? dir;
-  const pretty = current && home ? (current === home ? "~" : current.startsWith(home + "/") ? `~${current.slice(home.length)}` : current) : current;
+  const driveSplit = splitDrivePath(current, drives);
+  const pretty = prettyFolderPath(current, home);
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-0.5 text-slate-500 dark:text-muted">
         {onBack && <button type="button" title="Volver" aria-label="Volver" className="grid size-8 place-items-center rounded-md hover:bg-slate-100 dark:hover:bg-raised" onClick={onBack}><ArrowLeft className="size-4" /></button>}
         <button type="button" title="Inicio" aria-label="Inicio" className="grid size-8 place-items-center rounded-md hover:bg-slate-100 dark:hover:bg-raised" onClick={() => onDir(folders.data?.home ?? "")}><House className="size-4" /></button>
         <button type="button" title="Subir" aria-label="Subir" disabled={!folders.data?.parent} className="grid size-8 place-items-center rounded-md hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-raised" onClick={() => onDir(folders.data!.parent)}><ArrowUp className="size-4" /></button>
-        <span className="min-w-0 flex-1 truncate px-1 font-mono text-xs" title={current}>{pretty || "~"}</span>
+        {driveSplit ? (
+          <>
+            <Select
+              plain
+              ariaLabel="Disco"
+              placeholder={driveSplit.drive || "Disco"}
+              className="w-auto shrink-0 [&>button]:h-8 [&>button]:min-h-0 [&>button]:px-1.5 [&>button]:font-mono [&>button]:text-xs"
+              value={driveSplit.drive}
+              onChange={onDir}
+              options={drives.map((d) => ({ value: d, label: d }))}
+            />
+            {driveSplit.rest && <span className="min-w-0 flex-1 truncate pr-1 font-mono text-xs" title={current}>{driveSplit.rest}</span>}
+          </>
+        ) : (
+          <span className="min-w-0 flex-1 truncate px-1 font-mono text-xs" title={current}>{pretty}</span>
+        )}
       </div>
       <ErrorText error={folders.error} />
       <div className={pickerList}>

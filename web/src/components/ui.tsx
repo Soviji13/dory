@@ -52,7 +52,7 @@ export type Option = { value: string; label: string; group?: string; icon?: Reac
 
 // Select replaces the native <select>: a button that opens a floating, keyboard-navigable
 // list. Long lists get a search box; groups, icons and disabled options are supported.
-export function Select({ value, onChange, options, disabled, className, placeholder = "—", plain, borderless, buttonRef }: { buttonRef?: React.Ref<HTMLButtonElement>; value: string; onChange: (v: string) => void; options: Option[]; disabled?: boolean; className?: string; placeholder?: string; plain?: boolean; borderless?: boolean }) {
+export function Select({ value, onChange, options, disabled, className, placeholder = "—", plain, borderless, buttonRef, ariaLabel }: { buttonRef?: React.Ref<HTMLButtonElement>; value: string; onChange: (v: string) => void; options: Option[]; disabled?: boolean; className?: string; placeholder?: string; plain?: boolean; borderless?: boolean; ariaLabel?: string }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<CSSProperties>({});
   const [hi, setHi] = useState(0);
@@ -100,7 +100,7 @@ export function Select({ value, onChange, options, disabled, className, placehol
   };
   return (
     <div ref={box} className={cx("relative", className ?? "w-full")}>
-      <button ref={buttonRef} type="button" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} onClick={() => (open ? setOpen(false) : show())} onKeyDown={key}
+      <button ref={buttonRef} type="button" disabled={disabled} aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open} onClick={() => (open ? setOpen(false) : show())} onKeyDown={key}
         className={cx(
           borderless ? "group flex min-h-11 w-full items-center justify-between gap-2 rounded-sm bg-transparent py-1 text-left text-sm font-medium text-slate-600 transition-colors enabled:hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 dark:text-text-secondary dark:enabled:hover:text-white sm:min-h-8"
             : plain ? "flex min-h-11 items-center gap-1 rounded-md px-2 py-1 text-left text-sm hover:bg-slate-200 dark:hover:bg-raised sm:min-h-0"
