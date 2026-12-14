@@ -185,9 +185,9 @@ export function useThreadMenu(
         : [
             ...(o.onRename ? [{ label: "Renombrar", run: rename }] : []),
             { label: t.pinned_at ? "Desfijar" : "Fijar", run: () => act.mutate({ action: t.pinned_at ? "unpin" : "pin" }) },
-            ...(projectChoices ? [{ label: "Mover a proyecto", children: projectChoices }] : []),
             { label: deletesWorktree ? "Archivar (borra su worktree)" : "Archivar", run: archive },
             ...(showSubagents ? [{ label: "Archivar subagentes", run: flow.archiveSubagents }] : []),
+            ...(projectChoices ? [{ label: "Mover a proyecto", children: projectChoices }] : []),
             { label: "Eliminar", run: () => void remove(), danger: true, separated: true },
           ]
     } />
