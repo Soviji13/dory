@@ -7,6 +7,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
+
+	gopty "github.com/aymanbagabas/go-pty"
 
 	"github.com/migueel15/dory/internal/cmdexec"
 )
@@ -47,4 +50,14 @@ func isWindowsAppsAlias(path string) bool {
 }
 
 // killTree ends the shell and every process it started.
-func killTree(p *os.Process) { _ = cmdexec.KillTree(p) }
+func killTree(p *os.Process)    { _ = cmdexec.KillTree(p) }
+func killProgram(p *os.Process) { killTree(p) }
+
+// Reuse the batch wrapper for existing npm shims, keeping the PTY attached.
+func prepareProgram(cmd *gopty.Cmd, name string, args []string) {
+	wrapped := cmdexec.Command(name, args...)
+	if wrapped.SysProcAttr != nil && wrapped.SysProcAttr.CmdLine != "" {
+		cmd.Path, cmd.Args = wrapped.Path, wrapped.Args
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: wrapped.SysProcAttr.CmdLine}
+	}
+}

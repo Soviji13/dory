@@ -217,13 +217,17 @@ func (m *Manager) Providers(ctx context.Context) []Status {
 		wait = m.detectLocked()
 	}
 	m.mu.Unlock()
-	if out == nil {
+	for out == nil {
 		select {
 		case <-wait:
 		case <-ctx.Done():
+			return nil
 		}
 		m.mu.Lock()
 		out = m.detected
+		if out == nil {
+			wait = m.detectLocked()
+		}
 		m.mu.Unlock()
 	}
 	return m.withEnabled(out)
@@ -295,6 +299,9 @@ func (m *Manager) detect(ctx context.Context) []Status {
 			st := p.Detect(ctx)
 			st.ID, st.Driver, st.DriverName = info.ID, info.Driver, info.Name
 			st.Models, st.Catalog = m.rememberCatalog(info.ID, st)
+			if st.Models == nil {
+				st.Models = []Model{}
+			}
 			st.Capabilities = info.Capabilities.Names()
 			if p.Accounts != nil {
 				st.Capabilities = append(st.Capabilities, "accounts")
@@ -304,11 +311,8 @@ func (m *Manager) detect(ctx context.Context) []Status {
 			if p.Commands != nil {
 				st.Capabilities = append(st.Capabilities, "skills")
 			}
-			if p.Admin != nil && st.Installed {
-				st.LoggedIn, st.Account = p.Admin.Session(ctx)
-				st.Capabilities = append(st.Capabilities, "login", "update")
-			} else if p.Admin != nil {
-				st.Capabilities = append(st.Capabilities, "install")
+			if p.Admin != nil {
+				detectAdmin(ctx, p.Admin, &st)
 			}
 			out[i] = st
 		}()

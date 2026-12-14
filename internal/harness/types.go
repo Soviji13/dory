@@ -93,8 +93,9 @@ type Status struct {
 	DefaultHome string `json:"default_home,omitempty"`
 	Name        string `json:"name"`
 	// Home is the configuration directory of the account, when it has its own.
-	Home      string `json:"home,omitempty"`
-	Installed bool   `json:"installed"`
+	Home       string `json:"home,omitempty"`
+	Installed  bool   `json:"installed"`
+	CheckError string `json:"check_error,omitempty"`
 	// Enabled is false when the provider is turned off on this node.
 	Enabled bool    `json:"enabled"`
 	Version string  `json:"version"`

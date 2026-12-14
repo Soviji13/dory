@@ -12,10 +12,23 @@ import (
 	"github.com/migueel15/dory/internal/harness/kit"
 )
 
-func (c Codex) Session(ctx context.Context) (bool, string) {
+func (c Codex) Session(ctx context.Context) (bool, string, error) {
 	out, err := kit.WithEnv(cmdexec.CommandContext(ctx, c.bin(), "login", "status"), c.Environ()).CombinedOutput()
 	text := strings.TrimSpace(string(out))
-	return err == nil && strings.HasPrefix(text, "Logged in"), text
+	if strings.Contains(text, "Not logged in") {
+		return false, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	// The status command signals success with its exit code. Keep only the
+	// account line, never unrelated warnings or masked API key fragments.
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "Logged in using ChatGPT") {
+			return true, "ChatGPT", nil
+		}
+	}
+	return true, "", nil
 }
 func (c Codex) LoginCommand() []string  { return []string{c.bin(), "login", "--device-auth"} }
 func (c Codex) UpdateCommand() []string { return []string{c.bin(), "update"} }

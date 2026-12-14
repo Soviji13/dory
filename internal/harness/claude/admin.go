@@ -11,16 +11,20 @@ import (
 	"github.com/migueel15/dory/internal/harness/kit"
 )
 
-func (c Claude) Session(ctx context.Context) (bool, string) {
+func (c Claude) Session(ctx context.Context) (bool, string, error) {
 	out, err := kit.WithEnv(cmdexec.CommandContext(ctx, c.bin(), "auth", "status"), c.Environ()).Output()
 	var st struct {
-		LoggedIn   bool   `json:"loggedIn"`
+		LoggedIn   *bool  `json:"loggedIn"`
 		AuthMethod string `json:"authMethod"`
 	}
-	if err != nil || json.Unmarshal(out, &st) != nil {
-		return false, ""
+	// A signed-out CLI can exit nonzero with a valid JSON status.
+	if json.Unmarshal(out, &st) != nil || st.LoggedIn == nil {
+		return false, "", fmt.Errorf("invalid Claude session status")
 	}
-	return st.LoggedIn, st.AuthMethod
+	if *st.LoggedIn && err != nil {
+		return false, "", err
+	}
+	return *st.LoggedIn, st.AuthMethod, nil
 }
 func (c Claude) LoginCommand() []string  { return []string{c.bin(), "auth", "login"} }
 func (c Claude) UpdateCommand() []string { return []string{c.bin(), "update"} }

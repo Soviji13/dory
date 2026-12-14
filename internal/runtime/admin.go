@@ -15,6 +15,36 @@ type Job = procpool.Job
 
 var ErrJobInputClosed = procpool.ErrJobInputClosed
 
+func detectAdmin(ctx context.Context, admin harness.Admin, st *Status) {
+	if !st.Installed || st.Version == "" {
+		if st.Installed {
+			st.CheckError = "version"
+		}
+		if len(admin.InstallCommand()) > 0 {
+			st.Capabilities = append(st.Capabilities, "install")
+		}
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var err error
+	st.LoggedIn, st.Account, err = admin.Session(ctx)
+	if err != nil {
+		st.CheckError = "session"
+	}
+	if len(admin.LoginCommand()) > 0 {
+		st.Capabilities = append(st.Capabilities, "login")
+	}
+	if len(admin.UpdateCommand()) > 0 {
+		st.Capabilities = append(st.Capabilities, "update")
+	}
+}
+
+func (m *Manager) RefreshProviders(ctx context.Context) []Status {
+	m.invalidate()
+	return m.Providers(ctx)
+}
+
 func (m *Manager) StartJob(provider, kind string) (*Job, error) {
 	p, ok := m.registry.Get(provider)
 	if !ok || p.Admin == nil {
@@ -32,7 +62,7 @@ func (m *Manager) StartJob(provider, kind string) (*Job, error) {
 		return nil, errors.New("unknown job " + kind)
 	}
 	return m.pool.StartJob(provider, kind, args, accountEnvironment(p.Accounts),
-		kind == "login" && p.Info().Capabilities.LoginCode, m.invalidate)
+		kind == "login" && p.Info().Capabilities.LoginCode, kind == "login" && p.Info().Capabilities.InteractiveLogin, m.invalidate)
 }
 
 func (m *Manager) SubmitLoginCode(id, code string) error { return m.pool.SubmitLoginCode(id, code) }
@@ -69,3 +99,5 @@ func (m *Manager) UpdateAll(ctx context.Context) map[string]string {
 	}
 	return failed
 }
+
+func (m *Manager) LoginInput(id, data string) error { return m.pool.LoginInput(id, data) }

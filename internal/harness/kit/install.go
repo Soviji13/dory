@@ -10,9 +10,9 @@ import (
 // shellInstall runs the official installer script of a harness.
 func ShellInstall(unix, windows string) []string {
 	if runtime.GOOS == "windows" {
-		return []string{"powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm " + windows + " | iex"}
+		return []string{"powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; irm " + windows + " | iex"}
 	}
-	return []string{"sh", "-c", "curl -fsSL " + unix + " | bash"}
+	return []string{"bash", "-o", "pipefail", "-c", "curl -fsSL " + unix + " | bash"}
 }
 
 // installDirs are where the official installers leave the harnesses. The

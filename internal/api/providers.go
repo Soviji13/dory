@@ -23,6 +23,23 @@ func (s *Server) mountProviders(mux *http.ServeMux) {
 		}
 	}
 	mux.HandleFunc("PUT /api/nodes/{node}/icon", here(s.setIcon))
+	mux.HandleFunc("POST /api/nodes/{node}/providers/refresh", here(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, s.Runtime.RefreshProviders(r.Context()))
+	}))
+	mux.HandleFunc("POST /api/nodes/{node}/jobs/{id}/input", here(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Data string `json:"data"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 32768)
+		if !decode(w, r, &body) {
+			return
+		}
+		if err := s.Runtime.LoginInput(r.PathValue("id"), body.Data); err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	mux.HandleFunc("GET /api/nodes/{node}/providers", here(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.Runtime.Providers(r.Context()))
 	}))

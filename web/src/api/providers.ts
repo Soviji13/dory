@@ -2,6 +2,8 @@ import { get, post, put, del } from "./http";
 import type { Job, Provider } from "./types.gen";
 
 export const providersApi = {
+  refreshProviders: (node: string) => post<Provider[]>(`/nodes/${node}/providers/refresh`),
+  loginInput: (node: string, id: string, data: string) => post<void>(`/nodes/${node}/jobs/${id}/input`, { data }),
   nodeProviders: (node: string) => get<Provider[]>(`/nodes/${node}/providers`),
   addAccount: (node: string, a: { driver: string; name: string; home: string }) => post<{ id: string }>(`/nodes/${node}/accounts`, a),
   updateAccount: (node: string, id: string, a: { name: string; home: string }) => put<void>(`/nodes/${node}/accounts/${id}`, a),
