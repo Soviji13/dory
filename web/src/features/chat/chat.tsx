@@ -9,6 +9,7 @@ import { ArtifactCards,type ArtifactRef } from "./artifact-card";
 import { HtmlCard, htmlRef } from "./html-card";
 import { ImageCard, imageRef } from "./image-card";
 import { MemoryCitations,extractMemoryCitations } from "./memory-citation";
+import { answerLinks } from "./pull-links";
 import { ModelChangeDivider,readModelChange } from "./model-change";
 import { NativeQuestionCard,QuestionCard,openAsk } from "./question-card";
 import { AsyncQuestionCard } from "./async-question-card";
@@ -162,7 +163,7 @@ function Answer({ m }: { m: Message }) {
     <>
       {body && (
         <MdStreaming.Provider value={stillStreaming}>
-          <Md serif rehypePlugins={fade}>{body}</Md>
+          <Md serif components={answerLinks} rehypePlugins={fade}>{body}</Md>
         </MdStreaming.Provider>
       )}
       <MemoryCitations citations={citations} />
