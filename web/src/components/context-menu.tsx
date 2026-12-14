@@ -86,10 +86,8 @@ export function ContextMenu({ x, y, actions, onClose, label = "Acciones del item
     return pointInTriangle(pt, lastPos.current, { x: edgeX, y: r.top - 12 }, { x: edgeX, y: r.bottom + 12 });
   };
 
-  const scheduleCloseSub = (pt: { x: number; y: number }) => {
-    if (!sub) return;
-    cancelClose();
-    const delay = aimingAtSub(pt) ? 260 : 90;
+  const scheduleCloseSub = (delay: number) => {
+    if (!sub || closeTimer.current !== null) return;
     closeTimer.current = window.setTimeout(() => {
       closeTimer.current = null;
       setSub(null);
@@ -99,11 +97,8 @@ export function ContextMenu({ x, y, actions, onClose, label = "Acciones del item
   return createPortal(<>
     <div ref={ref} role="menu" aria-label={label}
       style={{ left: x, top: y }} className={panelClass}
-      onMouseMove={(e) => {
-        const pt = { x: e.clientX, y: e.clientY };
-        if (sub && aimingAtSub(pt)) cancelClose();
-        lastPos.current = pt;
-      }}
+      onMouseMove={(e) => { lastPos.current = { x: e.clientX, y: e.clientY }; }}
+      onMouseLeave={() => { if (sub) scheduleCloseSub(200); }}
       onContextMenu={(e) => e.preventDefault()} onKeyDown={(e) => {
         const nodes = Array.from(ref.current!.querySelectorAll<HTMLElement>('[role="menuitem"]'));
         const index = nodes.indexOf(document.activeElement as HTMLElement);
@@ -120,7 +115,16 @@ export function ContextMenu({ x, y, actions, onClose, label = "Acciones del item
       {actions.map((action) => <div key={action.label} className={action.separated ? "mt-1 border-t border-slate-200 pt-1 dark:border-border" : undefined}>
         {action.content ? <div onClick={onClose}>{action.content}</div> : <button role="menuitem" aria-haspopup={action.children ? "menu" : undefined} aria-expanded={action.children ? sub?.label === action.label : undefined}
           disabled={action.disabled} className={itemClass(action, sub?.label === action.label)}
-          onMouseEnter={(e) => { if (action.children) openSub(action, e.currentTarget); else scheduleCloseSub({ x: e.clientX, y: e.clientY }); }}
+          onMouseEnter={(e) => {
+            if (action.children) {
+              openSub(action, e.currentTarget);
+            } else if (sub && aimingAtSub({ x: e.clientX, y: e.clientY })) {
+              scheduleCloseSub(220);
+            } else {
+              cancelClose();
+              setSub(null);
+            }
+          }}
           onClick={(e) => { if (action.children) openSub(action, e.currentTarget); else { onClose(); action.run?.(); } }}>
           {action.icon && <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center opacity-70">{action.icon}</span>}
           <span className="min-w-0 flex-1 truncate">{action.label}</span>
