@@ -1,7 +1,7 @@
 // @ts-nocheck -- runs with node:test; the project has no @types/node
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isAsk, openAsk, isAsyncAskCall, asyncDraftAnswers } from "./ask.js";
+import { isAsk, openAsk, isAsyncAskCall, asyncDraftAnswers, splitAnswer } from "./ask.js";
 
 const questionMsg = (id: string, status: string, answer?: string[]) => ({
   id,

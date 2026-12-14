@@ -11,6 +11,7 @@ import { CodeRefCard } from "../chat/code-ref";
 import { MessageParts } from "../chat/message-parts";
 import type { DraftQuote } from "../chat/quote-selection";
 import { agentNote } from "../chat/subagents";
+import { splitAnswer } from "../chat/ask";
 import { DictationField } from "./dictation-field";
 import { useDictationInProgress } from "./local-dictation";
 
@@ -42,7 +43,7 @@ function QueuedAnswer({ card, canRun, onRun, onCancel }: { card?: Message; canRu
     <div className="msg-in flex flex-col items-end gap-1">
       <div className="w-fit max-w-[85%] rounded-2xl rounded-br-md border border-dashed border-slate-400 px-4 py-2.5 text-sm text-slate-700 dark:border-border-strong dark:text-text-secondary">
         <p className="text-xs opacity-70">Respuesta a una pregunta</p>
-        <p className="whitespace-pre-wrap">{card?.text}</p>
+        <p className="whitespace-pre-wrap">{card?.tool?.questions?.map((q) => `${q.question} → ${(q.answer ?? []).map((a) => { const x = splitAnswer(a); return [x.text, ...x.files.map((f) => f.name)].filter(Boolean).join(", "); }).join(", ")}`).join("\n")}</p>
       </div>
       <div className="flex items-center gap-0.5">
         <button type="button" className={iconBtn} title="Mandar ya" disabled={!canRun} onClick={onRun}><Lightning /></button>

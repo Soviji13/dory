@@ -1,4 +1,4 @@
-import type { Message, Question } from "../../api/types.gen.js";
+import type { Attachment, Message, Question } from "../../api/types.gen.js";
 
 // isAsk is a call to Dory's ask_user (Claude names it mcp__dory__ask_user,
 // OpenCode dory_ask_user, Codex tool "ask_user"): the chat shows it as a question card.
@@ -64,15 +64,30 @@ export function asyncState(m: Message): { id: string; state: string; open: boole
   return { id: String(m.params?.request_id ?? ""), state, open: state === "open" || state === "failed" };
 }
 
-export type AsyncDraft = { picked: string[]; text: string };
+export type AsyncDraft = { picked: string[]; text: string; files?: Attachment[]; uploading?: boolean };
 
 // asyncDraftAnswers is what a draft sends, or nothing while a question is left.
 export function asyncDraftAnswers(questions: Question[], draft: AsyncDraft[]): string[][] | undefined {
   const answers = questions.map((q, i) => {
-    const text = draft[i]?.text.trim();
+    // Files alone are an answer; the server writes their paths after it.
+    const text = draft[i]?.text.trim() || (draft[i]?.files?.length && !draft[i]?.picked.length ? "(ver adjuntos)" : "");
     const picked = draft[i]?.picked ?? [];
     if (q.multi_select) return text ? [...picked, text] : picked;
     return text ? [text] : picked.slice(0, 1);
   });
-  return questions.length && answers.every((a) => a.length) ? answers : undefined;
+  return questions.length && !draft.some((d) => d?.uploading) && answers.every((a) => a.length) ? answers : undefined;
+}
+
+const attachmentFooter = "Ficheros adjuntos (léelos desde su ruta):\n";
+
+// splitAnswer separates what the user wrote from the files listed after it.
+export function splitAnswer(answer: string): { text: string; files: { id: string; name: string }[] } {
+  const at = answer.lastIndexOf(attachmentFooter);
+  if (at < 0) return { text: answer, files: [] };
+  const files = answer.slice(at + attachmentFooter.length).split("\n").flatMap((line) => {
+    const m = /^- .*[\\/](run-[a-z0-9]+-[0-9]+)-[^\\/]* \((.*)\)$/.exec(line);
+    return m ? [{ id: m[1], name: m[2] }] : [];
+  });
+  const text = answer.slice(0, at).trim();
+  return { text: text === "(ver adjuntos)" ? "" : text, files };
 }
