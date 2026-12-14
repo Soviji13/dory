@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 
 	"github.com/migueel15/dory/internal/apperr"
@@ -86,13 +87,19 @@ func (s *Threads) Archive(ctx context.Context, id string, opts ArchiveOptions) e
 	} else {
 		_ = s.Runtime.Interrupt(ctx, id)
 	}
-	s.Runtime.CloseThread(id)
-	s.Runtime.DropSnapshots(ctx, id)
-	if !opts.KeepWorktree && s.Settings.ThreadSettings().RemoveWorktreeOnArchive {
-		err := s.Runtime.Remove(ctx, id, false)
-		if err != nil && !errors.Is(err, workspace.ErrDirtyWorktree) && !errors.Is(err, runtime.ErrNotFound) {
-			return err
-		}
+	if err := s.Store.ArchiveThread(ctx, id); err != nil {
+		return err
 	}
-	return s.Store.ArchiveThread(ctx, id)
+	removeWorktree := !opts.KeepWorktree && s.Settings.ThreadSettings().RemoveWorktreeOnArchive
+	bg := context.WithoutCancel(ctx)
+	go func() {
+		s.Runtime.CloseThread(id)
+		s.Runtime.DropSnapshots(bg, id)
+		if removeWorktree {
+			if err := s.Runtime.Remove(bg, id, false); err != nil && !errors.Is(err, workspace.ErrDirtyWorktree) && !errors.Is(err, runtime.ErrNotFound) {
+				log.Printf("threads: remove worktree on archive %s: %v", id, err)
+			}
+		}
+	}()
+	return nil
 }
