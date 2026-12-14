@@ -316,3 +316,36 @@ func TestCancelledAnswerIsNeverSent(t *testing.T) {
 		t.Fatal("a cancelled answer was sent")
 	}
 }
+
+func TestRewoundQuestionsDoNotComeBack(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{}, 1)}
+	m, store, thread, queued := startHolder(t, h)
+	open, err := m.AskAsync(ctx, thread, []Question{{Question: "¿Formato?"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Answer(ctx, thread, queued, [][]string{{"1440p"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.ExecContext(ctx, `DELETE FROM thread_messages WHERE thread_id = ? AND role = ?`, thread, asyncQuestionRole); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.do(thread, &command{kind: cmdDropRewound, ctx: ctx}).err; err != nil {
+		t.Fatal(err)
+	}
+	h.release <- struct{}{}
+	wait(t, store, thread, "idle")
+	var cards int
+	if err := m.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM thread_messages WHERE thread_id = ? AND role = ?`, thread, asyncQuestionRole).Scan(&cards); err != nil {
+		t.Fatal(err)
+	}
+	if cards != 0 || len(m.Queue(thread)) != 0 || m.Running(thread) {
+		t.Fatalf("%d cards, queue %+v", cards, m.Queue(thread))
+	}
+	for _, id := range []string{queued, open} {
+		if got := state(t, m, thread, id); got != questionCancelled {
+			t.Fatalf("state %s", got)
+		}
+	}
+}

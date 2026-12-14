@@ -464,7 +464,7 @@ func (r *threadRunner) cancelQueued(c *command) result {
 	question := r.queue[i].Question
 	rest := slices.Delete(slices.Clone(r.queue), i, i+1)
 	if question != "" {
-		if err := r.cancelAnswers(rest, question); err != nil {
+		if err := r.cancelAnswers(rest, true, question); err != nil {
 			return result{err: err}
 		}
 	}
@@ -524,8 +524,9 @@ func (r *threadRunner) steerIdle(c *command) result {
 }
 
 // cancelAnswers stores the queue without some answers and cancels their
-// questions in one write: a failure leaves both as they were.
-func (r *threadRunner) cancelAnswers(rest []Queued, ids ...string) error {
+// questions in one write: a failure leaves both as they were. redraw is false
+// when the cards are gone and must not come back.
+func (r *threadRunner) cancelAnswers(rest []Queued, redraw bool, ids ...string) error {
 	ctx := context.Background()
 	var cancelled []asyncQuestion
 	for _, id := range ids {
@@ -552,6 +553,9 @@ func (r *threadRunner) cancelAnswers(rest []Queued, ids ...string) error {
 		return apperr.New(apperr.Unavailable, "the answer could not be cancelled")
 	}
 	for _, q := range cancelled {
+		if !redraw {
+			break
+		}
 		r.m.save(ctx, q.card())
 	}
 	return nil
@@ -613,7 +617,7 @@ func (r *threadRunner) interrupt(c *command) result {
 	// cancelled stay queued, and a stopped turn does not send them.
 	var err error
 	if len(ids) > 0 {
-		err = r.cancelAnswers(nil, ids...)
+		err = r.cancelAnswers(nil, true, ids...)
 	}
 	r.queue = nil
 	if err != nil {

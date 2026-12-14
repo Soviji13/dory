@@ -369,7 +369,7 @@ func (r *threadRunner) dropRewound(c *command) result {
 		ids = append(ids, q.ID)
 	}
 	rest := slices.DeleteFunc(slices.Clone(r.queue), func(x Queued) bool { return slices.Contains(ids, x.Question) })
-	if err := r.cancelAnswers(rest, ids...); err != nil {
+	if err := r.cancelAnswers(rest, false, ids...); err != nil {
 		return result{err: err}
 	}
 	r.queue = rest
