@@ -1,7 +1,7 @@
 // @ts-nocheck -- runs with node:test; the project has no @types/node
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isAsk, openAsk, isAsyncAskCall, asyncDraftAnswers, asyncEditable, splitAnswer } from "./ask.js";
+import { isAsk, openAsk, isAsyncAskCall, asyncDraftAnswers, asyncEditable, draftFromAnswer, splitAnswer } from "./ask.js";
 
 const questionMsg = (id: string, status: string, answer?: string[]) => ({
   id,
@@ -94,4 +94,20 @@ test("a delivery that failed after the request succeeded can be retried", () => 
   assert.equal(asyncEditable("failed", false, true), true);
   assert.equal(asyncEditable("failed", true, false), false);
   for (const state of ["dispatching", "queued", "delivered", "uncertain", "history"]) assert.equal(asyncEditable(state, false, false), false);
+});
+
+test("a stored answer is rebuilt into what a retry sends", () => {
+  const footer = "\n\nFicheros adjuntos (léelos desde su ruta):\n- /data/attachments/t1/run-abc-1-a.png (a.png)";
+  const options = [{ label: "1080p" }, { label: "1440p" }];
+  const cases = [
+    { q: { question: "libre", answer: ["otra cosa"] }, sent: ["otra cosa"], files: [] },
+    { q: { question: "opción y archivo", options, answer: ["1440p" + footer] }, sent: ["1440p"], files: ["run-abc-1"] },
+    { q: { question: "solo archivo", options, answer: ["(ver adjuntos)" + footer] }, sent: ["(ver adjuntos)"], files: ["run-abc-1"] },
+    { q: { question: "múltiple", options, multi_select: true, answer: ["1080p", "1440p", "y 4K" + footer] }, sent: ["1080p", "1440p", "y 4K"], files: ["run-abc-1"] },
+  ];
+  for (const c of cases) {
+    const draft = draftFromAnswer(c.q);
+    assert.deepEqual(asyncDraftAnswers([c.q], [draft]), [c.sent], c.q.question);
+    assert.deepEqual((draft.files ?? []).map((f) => f.id), c.files, c.q.question);
+  }
 });

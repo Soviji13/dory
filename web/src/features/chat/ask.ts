@@ -96,3 +96,22 @@ export function splitAnswer(answer: string): { text: string; files: { id: string
 // until its state moves; a delivery that failed can be retried.
 export const asyncEditable = (state: string, sending: boolean, sent: boolean) =>
   (state === "failed" && !sending) || (state === "open" && !sending && !sent);
+
+// draftFromAnswer rebuilds what the user had chosen, written and attached from
+// a stored answer, so a retry sends exactly what the card shows.
+export function draftFromAnswer(q: Question): AsyncDraft {
+  const labels = new Set((q.options ?? []).map((o) => o.label));
+  const parts = (q.answer ?? []).map(splitAnswer);
+  const texts = parts.map((p) => p.text).filter(Boolean);
+  return {
+    picked: texts.filter((t) => labels.has(t)),
+    text: texts.filter((t) => !labels.has(t)).join(", "),
+    files: parts.flatMap((p) => p.files).map((f) => ({ ...f, path: "", mime: imageMime(f.name) })),
+  };
+}
+
+function imageMime(name: string): string {
+  const ext = /\.(png|jpe?g|webp|gif|avif|svg)$/i.exec(name)?.[1]?.toLowerCase();
+  if (!ext) return "application/octet-stream";
+  return `image/${ext === "jpg" ? "jpeg" : ext === "svg" ? "svg+xml" : ext}`;
+}

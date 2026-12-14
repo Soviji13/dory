@@ -504,10 +504,39 @@ func (r *threadRunner) steerIdle(c *command) result {
 	if err := r.toHead(c.run); err != nil {
 		return result{err: err}
 	}
-	next := r.queue[0]
-	r.queue = r.queue[1:]
-	r.persist()
+	next, ok := r.take(c.run)
+	if !ok {
+		return result{err: apperr.New(apperr.Unavailable, "the queued message could not be saved")}
+	}
 	return r.begin(c.ctx, next, true)
+}
+
+// take removes the message about to run. An answer leaves the queue and is
+// reserved in one write: if that fails it stays queued and nothing starts, so
+// a restart cannot send it a second time.
+func (r *threadRunner) take(run string) (Queued, bool) {
+	i := r.index(run)
+	if i < 0 {
+		return Queued{}, false
+	}
+	next := r.queue[i]
+	rest := slices.Delete(slices.Clone(r.queue), i, i+1)
+	if next.Question != "" {
+		ctx := context.Background()
+		q, err := r.m.question(ctx, r.id, next.Question)
+		if err == nil {
+			q.State, q.QueuedRunID, q.ErrorCode = questionDispatching, next.RunID, ""
+			err = r.m.saveQueue(r.id, rest, func(tx *sql.Tx) error { return updateQuestion(ctx, tx, &q) })
+		}
+		if err != nil {
+			log.Printf("runtime: take queued answer of %s: %v", r.id, err)
+			r.publishView()
+			return Queued{}, false
+		}
+	}
+	r.queue = rest
+	r.persist()
+	return next, true
 }
 
 // stop cancels the open turn; its end arrives as cmdTurnEnded.
@@ -631,10 +660,9 @@ func (r *threadRunner) turnEnded(c *command) result {
 	r.steering = false
 	var next *Queued
 	if len(r.queue) > 0 && (!out.interrupted || steered) {
-		q := r.queue[0]
-		next = &q
-		r.queue = r.queue[1:]
-		r.persist()
+		if q, ok := r.take(r.queue[0].RunID); ok {
+			next = &q
+		}
 	}
 	var configured error
 	if r.pending != nil {

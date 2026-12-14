@@ -155,6 +155,19 @@ func nativeReply(a harness.AsyncAnswer) string {
 	return fmt.Sprintf("<send_user_message_question_reply>\n%s\n</send_user_message_question_reply>", body)
 }
 
+// notSent says whether a refused call proves the input never reached the
+// model: the steps before turn/start do not carry it, and turn/start itself
+// only when the server rejected the request.
+func notSent(method string, code int) bool {
+	switch method {
+	case "initialize", "thread/start", "thread/resume":
+		return true
+	case "turn/start":
+		return code == -32600 || code == -32602
+	}
+	return false
+}
+
 // steerFailure reads a refused turn/steer the way Codex's own client does.
 // Only an error that proves the input was not taken allows another way.
 func steerFailure(code int, message string, data json.RawMessage) harness.DeliveryStatus {

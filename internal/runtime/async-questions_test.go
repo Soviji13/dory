@@ -219,3 +219,48 @@ func TestStartingATurnIsNotDelivery(t *testing.T) {
 		}
 	}
 }
+
+func TestAnswerStaysQueuedWhenItCannotLeaveTheQueue(t *testing.T) {
+	for name, busy := range map[string]bool{"after the turn": true, "idle thread": false} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			h := holder{release: make(chan struct{}, 1)}
+			m, store, thread, id := startHolder(t, h)
+			// Storing the queue deletes its rows: that write now fails once
+			// there is one, while adding the first entry still works.
+			block := func() {
+				if _, err := m.db.ExecContext(ctx, `CREATE TRIGGER block_queue BEFORE DELETE ON thread_queue BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !busy {
+				h.release <- struct{}{}
+				wait(t, store, thread, "idle")
+				block()
+			}
+			if err := m.Answer(ctx, thread, id, [][]string{{"1440p"}}); err != nil {
+				t.Fatal(err)
+			}
+			if busy {
+				block()
+				h.release <- struct{}{}
+				wait(t, store, thread, "idle")
+			}
+			queue := m.Queue(thread)
+			if len(queue) != 1 || queue[0].Question != id || m.Running(thread) || state(t, m, thread, id) != questionQueued {
+				t.Fatalf("queue %+v, state %s", queue, state(t, m, thread, id))
+			}
+			if _, err := m.db.ExecContext(ctx, `DROP TRIGGER block_queue`); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.SteerQueued(ctx, thread, queue[0].RunID); err != nil {
+				t.Fatal(err)
+			}
+			h.release <- struct{}{}
+			wait(t, store, thread, "idle")
+			if got := state(t, m, thread, id); got != questionDelivered || len(m.Queue(thread)) != 0 {
+				t.Fatalf("state %s", got)
+			}
+		})
+	}
+}

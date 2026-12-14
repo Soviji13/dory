@@ -278,12 +278,12 @@ func (r *threadRunner) sendAnswer(ctx context.Context, q asyncQuestion) result {
 		return result{err: err}
 	}
 	r.m.save(ctx, q.card())
-	if r.state == stateIdle && len(r.queue) == 1 {
-		r.queue = nil
-		r.persist()
-		return r.begin(ctx, entry, false)
-	}
 	r.persist()
+	if r.state == stateIdle && len(r.queue) == 1 {
+		if next, ok := r.take(entry.RunID); ok {
+			return r.begin(ctx, next, false)
+		}
+	}
 	return result{}
 }
 

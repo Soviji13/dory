@@ -71,3 +71,21 @@ func TestHistoryRebuildsAnAnsweredQuestionOnce(t *testing.T) {
 		t.Fatalf("history: %+v", msgs)
 	}
 }
+
+func TestLateErrorOfAnEarlierTurnIsIgnored(t *testing.T) {
+	first := newCodexSession(harness.Turn{RunID: "r1"}, &buffer{})
+	first.call("turn/start", nil)
+	second := newCodexSession(harness.Turn{RunID: "r2"}, &buffer{})
+	second.next = 1_000_000
+	second.call("turn/start", nil)
+	var events []harness.Event
+	emit := func(e harness.Event) { events = append(events, e) }
+	second.handle([]byte(`{"id":1,"error":{"code":-32600,"message":"no active turn to steer"}}`), emit)
+	if len(events) != 0 {
+		t.Fatalf("the new turn ended: %+v", events)
+	}
+	second.handle([]byte(`{"id":1000001,"error":{"code":-32603,"message":"boom"}}`), emit)
+	if end, ok := events[len(events)-1].(harness.TurnEnded); !ok || end.NotSent {
+		t.Fatalf("end: %+v", events)
+	}
+}

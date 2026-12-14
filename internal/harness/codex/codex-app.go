@@ -174,9 +174,12 @@ func (s *codexSession) response(r codexRPC, emit func(harness.Event)) {
 		steer <- status
 		return
 	}
+	if method == "" {
+		// A late answer to a call of an earlier turn on this process.
+		return
+	}
 	if r.Error != nil {
-		// The server refused a step up to turn/start: the input never got in.
-		s.finish(emit, harness.TurnEnded{Reason: harness.Failed, Error: method + ": " + r.Error.Message, NotSent: true})
+		s.finish(emit, harness.TurnEnded{Reason: harness.Failed, Error: method + ": " + r.Error.Message, NotSent: notSent(method, r.Error.Code)})
 		return
 	}
 	t := s.turn

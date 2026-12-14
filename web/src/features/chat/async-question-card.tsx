@@ -8,7 +8,7 @@ import { ErrorText } from "../../components/ui";
 import { api } from "../../api/client";
 import { useComposerFiles } from "../composer/composer-files";
 import { AnswerValue } from "./answer-value";
-import { asyncDraftAnswers, asyncEditable, asyncState, splitAnswer, type AsyncDraft } from "./ask";
+import { asyncDraftAnswers, asyncEditable, asyncState, draftFromAnswer, type AsyncDraft } from "./ask";
 
 const stateLabel: Record<string, string> = {
   dispatching: "Enviando",
@@ -21,7 +21,7 @@ const stateLabel: Record<string, string> = {
 };
 
 // Drafts outlive the card: changing thread unmounts it.
-const drafts = new Map<string, AsyncDraft[]>();
+const drafts = new Map<string, { stored: string; draft: AsyncDraft[] }>();
 
 const primary = "inline-flex h-8 items-center rounded-full bg-slate-900 px-4 text-sm font-medium text-white transition hover:bg-slate-700 disabled:bg-slate-200 disabled:text-slate-400 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200 dark:disabled:bg-raised dark:disabled:text-muted";
 
@@ -30,7 +30,13 @@ const primary = "inline-flex h-8 items-center rounded-full bg-slate-900 px-4 tex
 export function AsyncQuestionCard({ m, threadId }: { m: Message; threadId: string }) {
   const questions = m.tool?.questions ?? [];
   const { id, state, open } = asyncState(m);
-  const [draft, setDraft] = useState<AsyncDraft[]>(() => drafts.get(id) ?? questions.map((q) => ({ picked: (q.answer ?? []).map((a) => splitAnswer(a).text).filter(Boolean), text: "" })));
+  // A draft belongs to the stored answer it started from: when that changes,
+  // here or on another client, the card starts again from it.
+  const stored = JSON.stringify(questions.map((q) => q.answer ?? []));
+  const start = () => (drafts.get(id)?.stored === stored ? drafts.get(id)!.draft : questions.map(draftFromAnswer));
+  const [local, setLocal] = useState(() => ({ stored, draft: start() }));
+  if (local.stored !== stored) setLocal({ stored, draft: start() });
+  const draft = local.draft;
   const qc = useQueryClient();
   const reply = useAnswerQuestion(threadId, id, () => "", {
     onSuccess: () => drafts.delete(id),
@@ -38,13 +44,13 @@ export function AsyncQuestionCard({ m, threadId }: { m: Message; threadId: strin
     onSettled: () => qc.invalidateQueries({ queryKey: qk.thread(threadId) }),
   });
   const editable = !!threadId && asyncEditable(state, reply.isPending, reply.isSuccess);
-  const change = (i: number, patch: Partial<AsyncDraft>) => setDraft((current) => {
+  const change = (i: number, patch: Partial<AsyncDraft>) => setLocal((current) => {
     const all = questions.map((_, j) => {
-      const value = current[j] ?? { picked: [], text: "" };
+      const value = current.draft[j] ?? { picked: [], text: "" };
       return j === i ? { ...value, ...patch } : value;
     });
-    drafts.set(id, all);
-    return all;
+    drafts.set(id, { stored: current.stored, draft: all });
+    return { stored: current.stored, draft: all };
   });
   const answers = asyncDraftAnswers(questions, draft);
   return (
@@ -54,7 +60,7 @@ export function AsyncQuestionCard({ m, threadId }: { m: Message; threadId: strin
         <span className="ml-auto" role="status">{state === "open" ? "Puedes responder después" : stateLabel[state]}</span>
       </div>
       <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); if (editable && answers) reply.mutate({ answers, files: draft.map((d) => (d.files ?? []).map((f) => f.id)) }); }}>
-        {questions.map((q, i) => <Field key={i} q={q} threadId={threadId} editable={editable} value={draft[i] ?? { picked: [], text: "" }} onChange={(patch) => change(i, patch)} />)}
+        {questions.map((q, i) => <Field key={`${i}:${local.stored}`} q={q} threadId={threadId} editable={editable} value={draft[i] ?? { picked: [], text: "" }} onChange={(patch) => change(i, patch)} />)}
         {open && !!threadId && (
           <div className="flex justify-end">
             <button type="submit" className={primary} disabled={!editable || !answers}>{state === "failed" ? "Reintentar" : "Responder"}</button>
