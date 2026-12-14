@@ -42,7 +42,7 @@ export function ContextMenu({ x, y, actions, onClose, label = "Acciones del item
     const rect = node.getBoundingClientRect();
     node.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 4))}px`;
     node.style.top = `${Math.max(4, Math.min(y, window.innerHeight - rect.height - 4))}px`;
-    node.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    node.focus({ preventScroll: true });
     const outside = (e: PointerEvent) => {
       const target = e.target as Node;
       if (!node.contains(target) && !subRef.current?.contains(target)) onClose();
@@ -89,7 +89,7 @@ export function ContextMenu({ x, y, actions, onClose, label = "Acciones del item
 
   const panelClass = "fixed z-[100] max-h-[calc(100vh-8px)] w-64 max-w-[calc(100vw-8px)] overflow-auto rounded-md border border-slate-200 bg-white p-1 text-sm shadow-lg dark:border-border dark:bg-surface";
   const itemClass = (action: ContextAction, active = false) =>
-    `flex w-full items-center gap-2.5 rounded px-3 py-2 text-left hover:bg-slate-100 focus:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-raised dark:focus:bg-raised ${active ? "bg-slate-100 dark:bg-raised" : ""} ${action.danger ? "text-red-700 dark:text-red-400" : ""}`;
+    `flex w-full items-center gap-2.5 rounded px-3 py-2 text-left hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-raised dark:focus-visible:bg-raised ${active ? "bg-slate-100 dark:bg-raised" : ""} ${action.danger ? "text-red-700 dark:text-red-400" : ""}`;
 
   const openSub = (action: ContextAction, el: HTMLElement) => {
     if (!action.children) return;
@@ -97,8 +97,8 @@ export function ContextMenu({ x, y, actions, onClose, label = "Acciones del item
   };
 
   return createPortal(<>
-    <div ref={ref} role="menu" aria-label={label}
-      style={{ left: x, top: y }} className={panelClass}
+    <div ref={ref} role="menu" tabIndex={-1} aria-label={label}
+      style={{ left: x, top: y }} className={`${panelClass} outline-none`}
       onContextMenu={(e) => e.preventDefault()} onKeyDown={(e) => {
         const nodes = Array.from(ref.current!.querySelectorAll<HTMLElement>('[role="menuitem"]'));
         const index = nodes.indexOf(document.activeElement as HTMLElement);
