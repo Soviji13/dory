@@ -295,6 +295,9 @@ func (m *Manager) detect(ctx context.Context) []Status {
 			st := p.Detect(ctx)
 			st.ID, st.Driver, st.DriverName = info.ID, info.Driver, info.Name
 			st.Models, st.Catalog = m.rememberCatalog(info.ID, st)
+			if st.Models == nil {
+				st.Models = []Model{}
+			}
 			st.Capabilities = info.Capabilities.Names()
 			if p.Accounts != nil {
 				st.Capabilities = append(st.Capabilities, "accounts")

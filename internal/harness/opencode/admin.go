@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"context"
+	_ "embed"
 	"runtime"
 	"strings"
 
@@ -22,10 +23,12 @@ func (o OpenCode) Session(ctx context.Context) (bool, string) {
 func (o OpenCode) LoginCommand() []string  { return []string{o.bin(), "auth", "login"} }
 func (o OpenCode) UpdateCommand() []string { return []string{o.bin(), "upgrade"} }
 
-// OpenCode publishes no installer for Windows; npm is its documented route.
+//go:embed install.ps1
+var windowsInstall string
+
 func (OpenCode) InstallCommand() []string {
 	if runtime.GOOS == "windows" {
-		return []string{"npm", "install", "-g", "@opencode/cli@latest"}
+		return []string{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", windowsInstall}
 	}
 	return kit.ShellInstall("https://opencode.ai/v2/install", "")
 }

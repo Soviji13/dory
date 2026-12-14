@@ -45,6 +45,19 @@ func (p *Pool) StartJob(provider, kind string, args, env []string, acceptsCode b
 	if len(args) == 0 {
 		return nil, errors.New("missing command for " + kind)
 	}
+	// Serialize starts so two clients cannot race to install or log in.
+	p.jobsMu.Lock()
+	defer p.jobsMu.Unlock()
+	for _, current := range p.jobs {
+		if current.Provider != provider || current.Done {
+			continue
+		}
+		if current.Kind != kind {
+			return nil, errors.New("another provider operation is in progress")
+		}
+		snapshot := *current
+		return &snapshot, nil
+	}
 	j := &Job{ID: strings.ToLower(rand.Text()), Provider: provider, Kind: kind, Started: time.Now()}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	cmd := cmdexec.CommandContext(ctx, args[0], args[1:]...)
@@ -68,13 +81,15 @@ func (p *Pool) StartJob(provider, kind string, args, env []string, acceptsCode b
 		cancel()
 		return nil, err
 	}
-	p.jobsMu.Lock()
 	p.jobs[j.ID] = j
 	snapshot := *j
-	p.jobsMu.Unlock()
 	go func() {
 		defer cancel()
 		err := cmd.Wait()
+		// A client observing Done must see a fresh session on its next read.
+		if finished != nil {
+			finished()
+		}
 		p.jobsMu.Lock()
 		j.Done = true
 		j.AcceptsCode = false
@@ -86,9 +101,6 @@ func (p *Pool) StartJob(provider, kind string, args, env []string, acceptsCode b
 			j.Error = err.Error()
 		}
 		p.jobsMu.Unlock()
-		if finished != nil {
-			finished()
-		}
 	}()
 	return &snapshot, nil
 }

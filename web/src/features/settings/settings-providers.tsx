@@ -127,13 +127,24 @@ function Switch({ checked, onChange, label, disabled }: { checked: boolean; onCh
   );
 }
 
+// Only remember process IDs when switching providers. Credentials stay out of storage.
+const activeJobs = new Map<string, string>();
+
 // ProviderDetail shows the state of one harness on a node and signs in or
 // updates it there.
 function ProviderDetail({ node, provider: p }: { node: string; provider: Provider }) {
   const qc = useQueryClient();
-  const [job, setJob] = useState<string>();
+  const key = JSON.stringify([node, p.id]);
+  const [job, setJob] = useState(() => activeJobs.get(key));
+  const dismiss = () => {
+    activeJobs.delete(key);
+    setJob(undefined);
+  };
   const start = useProviderJob(node, p.id, {
-    onSuccess: (j) => setJob(j.id),
+    onSuccess: (j) => {
+      activeJobs.set(key, j.id);
+      setJob(j.id);
+    },
   });
   const state = useJob(node, job, {
     enabled: !!job,
@@ -141,10 +152,12 @@ function ProviderDetail({ node, provider: p }: { node: string; provider: Provide
   });
   useEffect(() => {
     if (state.data?.done) {
+      if (activeJobs.get(key) === job) activeJobs.delete(key);
       qc.invalidateQueries({ queryKey: qk.node() });
-      qc.invalidateQueries({ queryKey: qk.providers() });
+      qc.invalidateQueries({ queryKey: qk.providers(node) });
     }
-  }, [state.data?.done]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state.data?.done, job, key, node, qc]);
+  const busy = start.isPending || (!!job && !state.data?.done);
   const admin = p.installed && p.capabilities.includes("login");
   return (
     <div className="min-w-0 space-y-4 p-4">
@@ -156,25 +169,26 @@ function ProviderDetail({ node, provider: p }: { node: string; provider: Provide
       {multi(p) && <AccountForm key={p.id + (p.home ?? "")} node={node} provider={p} />}
       <dl className="divide-y divide-slate-200 text-sm dark:divide-border">
         <Row label="Estado" value={summary(p)} />
-        <Row label="Modelos" value={p.models.length ? p.models.map((m) => m.name).join(", ") : "—"} />
+        <Row label="Modelos" value={p.models?.length ? p.models.map((m) => m.name).join(", ") : "—"} />
         <Row label="Uso" value={p.capabilities.includes("usage") ? "Informa de sus límites" : "No informa de sus límites"} />
       </dl>
       {admin && (
         <div className="flex flex-wrap gap-2">
-          {!p.logged_in && <Button variant="ghost" disabled={start.isPending} onClick={() => start.mutate("login")}>Iniciar sesión</Button>}
-          <Button variant="ghost" disabled={start.isPending} onClick={() => start.mutate("update")}>Actualizar</Button>
+          {!p.logged_in && <Button variant="ghost" disabled={busy} onClick={() => start.mutate("login")}>Iniciar sesión</Button>}
+          <Button variant="ghost" disabled={busy} onClick={() => start.mutate("update")}>Actualizar</Button>
         </div>
       )}
       {p.capabilities.includes("install") && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="ghost" disabled={start.isPending || (!!job && !state.data?.done)} onClick={() => start.mutate("install")}>Instalar</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => start.mutate("install")}>Instalar</Button>
         </div>
       )}
       <ErrorText error={start.error ?? state.error} />
+      {job && state.error && <Button variant="ghost" onClick={dismiss}>Dejar de consultar el proceso</Button>}
       {job && state.data && (
         <div className="rounded-md bg-slate-100 p-2 dark:bg-raised">
           <p className="mb-1 flex items-center gap-2 text-xs font-medium">{{ login: "Inicio de sesión", update: "Actualización", install: "Instalación" }[state.data.kind]} · {state.data.done ? (state.data.error ? `terminó con error (${state.data.error})` : "terminado") : "en curso…"}
-            <button type="button" className="ml-auto text-slate-500" onClick={() => setJob(undefined)}>cerrar</button></p>
+            {state.data.done && <button type="button" className="ml-auto text-slate-500" onClick={dismiss}>Cerrar</button>}</p>
           <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-xs"><Linkify text={state.data.output || "Esperando salida…"} linkLabel={p.capabilities.includes("login_code") && state.data.kind === "login" && !state.data.done ? `Abrir ${p.name} en el navegador` : undefined} /></pre>
           {!state.data.done && p.capabilities.includes("login_code") && state.data.kind === "login" && state.data.accepts_code !== undefined && (
             <LoginCodeForm key={job} node={node} id={job} providerName={p.driver_name || p.name} acceptsCode={state.data.accepts_code} />
