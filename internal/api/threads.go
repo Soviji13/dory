@@ -414,7 +414,6 @@ func (s *Server) mountThreads(mux *http.ServeMux) {
 			Title             string   `json:"title"`
 			Until             string   `json:"until"`
 			TaskID            string   `json:"task_id"`
-			ProjectID         string   `json:"project_id"`
 			KeepWorktree      bool     `json:"keep_worktree"`
 			AllowInterrupt    bool     `json:"allow_interrupt"`
 			ExpectedActiveIDs []string `json:"expected_active_ids"`
@@ -433,19 +432,6 @@ func (s *Server) mountThreads(mux *http.ServeMux) {
 				return
 			}
 			writeJSON(w, http.StatusOK, ThreadArchive{Thread: t, Archive: res})
-			return
-		}
-		if body.Action == "move_project" {
-			var val any
-			if pid := strings.TrimSpace(body.ProjectID); pid != "" {
-				val = pid
-			}
-			t, err := s.Store.Threads().Patch(r.Context(), id, map[string]any{"project_id": val})
-			if err != nil {
-				writeErr(w, r, err)
-				return
-			}
-			writeJSON(w, http.StatusOK, t)
 			return
 		}
 		t, err := s.ThreadAction(r.Context(), id, body.Action, body.Title, body.Until, body.TaskID, app.ArchiveOptions{KeepWorktree: body.KeepWorktree})
