@@ -348,7 +348,13 @@ function NewThreadDraftRow({ draft, project, env }: { draft: NewThreadDraft; pro
 
 // ThreadRow is one thread of the side list; right click opens its actions.
 function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChildren }: { t: Thread; state: RollupState; project?: Project; refs: GhRef[]; env: { name: string; icon?: string; os?: string }; listVisible: boolean; hasDraft: boolean; hasChildren?: boolean }) {
-  const menu = useThreadMenu(t, { hasChildren });
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(t.title);
+  const menu = useThreadMenu(t, { hasChildren, onRename: () => { setTitle(t.title); setEditing(true); } });
+  const commitRename = () => {
+    setEditing(false);
+    menu.renameTo(title);
+  };
   const offline = t.state_stale;
   const unread = t.unread;
   const chat = threadMode(t) === "chat";
@@ -370,7 +376,23 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
     </span>
     {/* Without a branch the last line goes away and its icons join the title. */}
     <span className="flex min-w-0 items-center gap-2">
-      <span className={`min-w-0 flex-1 truncate text-sm ${unread ? "font-semibold" : ""}`}>{t.title || "Hilo"}</span>
+      {editing ? (
+        <input
+          autoFocus
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          onBlur={commitRename}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); commitRename(); }
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setTitle(t.title); setEditing(false); }
+          }}
+          className="min-w-0 flex-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-sm outline-none focus:border-accent dark:border-border-strong dark:bg-surface"
+        />
+      ) : (
+        <span className={`min-w-0 flex-1 truncate text-sm ${unread ? "font-semibold" : ""}`}>{t.title || "Hilo"}</span>
+      )}
       {!t.branch && icons}
     </span>
     {t.branch && <span className="flex h-4 min-w-0 items-center gap-2">

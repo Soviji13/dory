@@ -6,7 +6,7 @@ import {
 } from "../../api/client";
 import { qk } from "../../api/queries/keys";
 import { useThreadAction } from "../../api/queries/threads";
-import { askConfirm, askConfirmWithOption, askPrompt } from "../../components/confirm";
+import { askConfirm, askConfirmWithOption } from "../../components/confirm";
 import { ContextMenu } from "../../components/context-menu";
 import { threadMode } from "../../thread-mode";
 
@@ -110,7 +110,7 @@ export function useArchiveFlow(t: MenuThread | undefined) {
 // header and the side list share it.
 export function useThreadMenu(
   t: (Thread & { worktree?: string }) | undefined,
-  o: { hasChildren?: boolean; child?: boolean } = {},
+  o: { hasChildren?: boolean; child?: boolean; onRename?: () => void } = {},
 ) {
   const flow = useArchiveFlow(t);
   const qc = useQueryClient();
@@ -126,11 +126,13 @@ export function useThreadMenu(
   });
   const open = (e: MouseEvent) => { if (!t) return; e.preventDefault(); setAt({ x: e.clientX, y: e.clientY }); };
   const unarchive = () => act.mutate({ action: "unarchive" });
+  const renameTo = (title: string) => {
+    const trimmed = title.trim();
+    if (t && trimmed && trimmed !== t.title) act.mutate({ action: "rename", title: trimmed });
+  };
   const rename = () => {
     if (!t) return;
-    void askPrompt("Renombrar hilo", t.title, "Renombrar").then((title) => {
-      if (title && title !== t.title) act.mutate({ action: "rename", title });
-    });
+    o.onRename?.();
   };
   const remove = async () => {
     if (!t) return;
@@ -167,7 +169,7 @@ export function useThreadMenu(
             { label: "Eliminar", run: () => void remove(), danger: true, separated: true },
           ]
         : [
-            { label: "Renombrar", run: rename },
+            ...(o.onRename ? [{ label: "Renombrar", run: rename }] : []),
             { label: t.pinned_at ? "Desfijar" : "Fijar", run: () => act.mutate({ action: t.pinned_at ? "unpin" : "pin" }) },
             { label: deletesWorktree ? "Archivar (borra su worktree)" : "Archivar", run: archive },
             ...(showSubagents ? [{ label: "Archivar subagentes", run: flow.archiveSubagents }] : []),
@@ -176,7 +178,7 @@ export function useThreadMenu(
     } />
   ) : null;
   return {
-    open, menu, archive, archiveSubagents: flow.archiveSubagents, unarchive, deletesWorktree,
+    open, menu, archive, archiveSubagents: flow.archiveSubagents, unarchive, renameTo, deletesWorktree,
     pending: act.isPending || flow.pending, error: act.error ?? flow.error,
   };
 }
