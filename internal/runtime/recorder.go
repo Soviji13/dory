@@ -41,6 +41,17 @@ func (m *Manager) record(ctx context.Context, turn startedTurn, opened func(harn
 	}
 	m.emit(bg, ThreadEvent{ThreadID: t.ID, RunID: run, Type: EventTurnStarted, Payload: json.RawMessage(`{}`)})
 	for event := range events {
+		if ask, ok := event.(harness.AsyncQuestion); ok {
+			// The card takes the place of any text written for the item.
+			m.doneWriting(t.ID, ask.ItemID)
+			delete(checkpoints, ask.ItemID)
+			delete(messages.items, ask.ItemID)
+			if res := m.do(t.ID, &command{kind: cmdAskAsync, ctx: bg, ask: &asyncQuestion{Source: "native", SourceItemID: ask.SourceItemID,
+				MessageID: ask.ItemID, ProviderTurnID: ask.ProviderTurnID, Questions: ask.Questions}}); res.err != nil {
+				log.Printf("runtime: save question: %v", res.err)
+			}
+			continue
+		}
 		if msg, ok := messages.apply(event); ok {
 			msg.ThreadID = t.ID
 			usage.message(msg)

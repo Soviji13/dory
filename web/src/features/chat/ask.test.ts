@@ -1,7 +1,7 @@
 // @ts-nocheck -- runs with node:test; the project has no @types/node
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isAsk, openAsk } from "./ask.js";
+import { isAsk, openAsk, isAsyncAskCall, asyncDraftAnswers } from "./ask.js";
 
 const questionMsg = (id: string, status: string, answer?: string[]) => ({
   id,
@@ -74,5 +74,17 @@ test("openAsk closes tool ask_user when Manager.Ask already marked question done
       questionMsg("q2", "waiting"),
     ])?.id,
     "t2",
+  );
+});
+
+test("an asynchronous question is neither a blocking ask nor sends partial answers", () => {
+  const call = askToolMsg("9", "running", "mcp__dory__ask_user_async", "ask_user_async");
+  assert.equal(isAsk(call), false);
+  assert.equal(isAsyncAskCall(call), true);
+  const questions = [{ question: "¿Resolución?" }, { question: "¿Cuáles?", multi_select: true }];
+  assert.equal(asyncDraftAnswers(questions, [{ picked: ["1440p"], text: "" }]), undefined);
+  assert.deepEqual(
+    asyncDraftAnswers(questions, [{ picked: ["1440p"], text: "" }, { picked: ["a"], text: " b " }]),
+    [["1440p"], ["a", "b"]],
   );
 });

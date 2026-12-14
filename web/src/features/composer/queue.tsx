@@ -1,7 +1,7 @@
 import { Lightning,PencilSimple,Trash } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect,useRef,useState } from "react";
-import { type Attachment,type ThreadView } from "../../api/client";
+import { type Attachment,type Message,type ThreadView } from "../../api/client";
 import { qk } from "../../api/queries/keys";
 import { useQueueAction } from "../../api/queries/threads";
 import { HoverCard } from "../../components/tooltip";
@@ -24,12 +24,31 @@ export function Queue({ t }: { t: ThreadView }) {
   if (!t.queue.length) return null;
   return (
     <section aria-label="Mensajes en cola" className="space-y-3 border-t border-dashed border-slate-300 pt-3 dark:border-border">
-      {t.queue.map((r) => <QueuedRow key={r.run_id} text={r.text} files={r.files ?? []} canSteer={t.running}
+      {t.queue.map((r) => r.question_id ? <QueuedAnswer key={r.run_id} card={t.messages.find((m) => m.params?.request_id === r.question_id)} canRun={!t.running}
+        onRun={() => act.mutate({ run: r.run_id, action: "steer" })}
+        onCancel={() => act.mutate({ run: r.run_id, action: "cancel" })} /> : <QueuedRow key={r.run_id} text={r.text} files={r.files ?? []} canSteer={t.running}
         onSteer={() => act.mutate({ run: r.run_id, action: "steer" })}
         onCancel={() => act.mutate({ run: r.run_id, action: "cancel" })}
         onEdit={(text) => act.mutate({ run: r.run_id, action: "edit", text })} />)}
       <ErrorText error={act.error} />
     </section>
+  );
+}
+
+// QueuedAnswer is the answer to a question waiting its turn: it can be run
+// when the thread is free or dropped, never edited or put ahead of a turn.
+function QueuedAnswer({ card, canRun, onRun, onCancel }: { card?: Message; canRun: boolean; onRun: () => void; onCancel: () => void }) {
+  return (
+    <div className="msg-in flex flex-col items-end gap-1">
+      <div className="w-fit max-w-[85%] rounded-2xl rounded-br-md border border-dashed border-slate-400 px-4 py-2.5 text-sm text-slate-700 dark:border-border-strong dark:text-text-secondary">
+        <p className="text-xs opacity-70">Respuesta a una pregunta</p>
+        <p className="whitespace-pre-wrap">{card?.text}</p>
+      </div>
+      <div className="flex items-center gap-0.5">
+        <button type="button" className={iconBtn} title="Mandar ya" disabled={!canRun} onClick={onRun}><Lightning /></button>
+        <button type="button" className={iconBtn} title="Eliminar de la cola" onClick={onCancel}><Trash /></button>
+      </div>
+    </div>
   );
 }
 

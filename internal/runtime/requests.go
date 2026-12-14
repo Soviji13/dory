@@ -49,12 +49,17 @@ func (m *Manager) Requests(ctx context.Context, thread string) ([]Request, error
 	return out, rows.Err()
 }
 
-// Answer resolves a pending request; the turn goes on with the answers.
+// Answer resolves a pending request, or answers an asynchronous question.
 func (m *Manager) Answer(ctx context.Context, thread, id string, answers [][]string) error {
 	if _, err := m.local(ctx, thread); err != nil {
 		return err
 	}
-	return m.do(thread, &command{kind: cmdAnswer, ctx: ctx, req: id, answers: answers}).err
+	kind := cmdAnswer
+	if _, err := m.question(ctx, thread, id); err == nil {
+		// A client that leaves does not lose the answer it sent.
+		kind, ctx = cmdAnswerAsync, context.WithoutCancel(ctx)
+	}
+	return m.do(thread, &command{kind: kind, ctx: ctx, req: id, answers: answers}).err
 }
 
 // resolved forgets an answered request; the turn goes on.

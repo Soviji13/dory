@@ -82,7 +82,7 @@ var names = map[reflect.Type]string{
 var aliases = map[string]string{
 	"Column":       `"inbox" | "ready" | "working" | "needs_you" | "in_review" | "ready_to_merge" | "done" | "cancelled"`,
 	"Pull":         "GithubPull",
-	"Role":         `"user" | "assistant" | "reasoning" | "tool" | "plan" | "question" | "system" | "interrupt" | "clear" | "model-change" | "changes"`,
+	"Role":         `"user" | "assistant" | "reasoning" | "tool" | "plan" | "question" | "system" | "interrupt" | "clear" | "model-change" | "changes" | "async-question"`,
 	"Stage":        `"inbox" | "ready" | "validating" | "done" | "cancelled"`,
 	"ThreadKind":   `"implement" | "plan"`,
 	"ThreadStatus": `"idle" | "working" | "waiting" | "error"`,

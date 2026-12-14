@@ -75,11 +75,15 @@ type codexSession struct {
 	turnID    string
 	lastUsage *codexTokenUsage
 
-	mu      sync.Mutex
-	in      io.WriteCloser
-	closed  bool
-	next    int
-	calls   map[int]string // call id → method
+	mu     sync.Mutex
+	in     io.WriteCloser
+	closed bool
+	next   int
+	calls  map[int]string // call id → method
+	// steers are the turn/steer calls waiting for their acknowledgement, and
+	// asked the items already shown as asynchronous questions.
+	steers  map[int]chan harness.DeliveryStatus
+	asked   map[string]bool
 	pending map[string]*codexAsk
 	texts   map[string]*codexText
 	failure string
@@ -94,7 +98,7 @@ type codexAsk struct {
 
 func newCodexSession(t harness.Turn, in io.WriteCloser) *codexSession {
 	return &codexSession{turn: t, in: in,
-		calls: map[int]string{}, pending: map[string]*codexAsk{}, texts: map[string]*codexText{}}
+		calls: map[int]string{}, steers: map[int]chan harness.DeliveryStatus{}, asked: map[string]bool{}, pending: map[string]*codexAsk{}, texts: map[string]*codexText{}}
 }
 
 func (s *codexSession) Events() <-chan harness.Event { return s.events }
@@ -156,7 +160,18 @@ func (s *codexSession) response(r codexRPC, emit func(harness.Event)) {
 	s.mu.Lock()
 	method := s.calls[id]
 	delete(s.calls, id)
+	steer, steering := s.steers[id]
+	delete(s.steers, id)
 	s.mu.Unlock()
+	if steering {
+		// A refused steer (the turn ended or changed) does not fail the turn.
+		if r.Error != nil {
+			steer <- harness.DeliveryNotAdmitted
+		} else {
+			steer <- harness.DeliveryAdmitted
+		}
+		return
+	}
 	if r.Error != nil {
 		s.finish(emit, harness.TurnEnded{Reason: harness.Failed, Error: method + ": " + r.Error.Message})
 		return
@@ -251,6 +266,8 @@ type codexAppItem struct {
 	ID               string          `json:"id"`
 	Type             string          `json:"type"`
 	Text             string          `json:"text"`
+	Delivery         string          `json:"delivery"`
+	Questions        json.RawMessage `json:"questions"`
 	Summary          []string        `json:"summary"`
 	Command          string          `json:"command"`
 	AggregatedOutput string          `json:"aggregatedOutput"`
@@ -320,6 +337,9 @@ func (s *codexSession) notification(r codexRPC, emit func(harness.Event)) {
 		emit(harness.StepUsage{Model: s.turn.Model, Input: max(0, u.Input-u.Read-u.Write), CacheRead: u.Read, CacheWrite: u.Write, Output: u.Output, Reasoning: u.Reasoning})
 	case "item/started", "item/completed":
 		done := r.Method == "item/completed"
+		if s.asyncQuestion(p.Item, emit) {
+			return
+		}
 		if p.Item.Type == "agentMessage" || p.Item.Type == "reasoning" {
 			s.textItem(p.Item, done, emit)
 			return
@@ -371,7 +391,9 @@ func (s *codexSession) notification(r codexRPC, emit func(harness.Event)) {
 		if r.Method == "item/reasoning/summaryTextDelta" {
 			kind = harness.Reasoning
 		}
-		s.text(p.ItemID, kind).append(p.Delta, emit)
+		if !s.asked[p.ItemID] {
+			s.text(p.ItemID, kind).append(p.Delta, emit)
+		}
 	case "turn/plan/updated":
 		m := &harness.Message{ID: s.turn.RunID + ":plan", RunID: s.turn.RunID, Role: "plan", CreatedAt: kit.Now(),
 			Tool: &harness.ToolCall{Kind: "todo", Name: "update_plan"}}
@@ -446,6 +468,11 @@ func (s *codexSession) finish(emit func(harness.Event), end harness.TurnEnded) {
 		return
 	}
 	s.closed = true
+	// No acknowledgement can arrive any more: nobody knows if they got in.
+	for id, steer := range s.steers {
+		steer <- harness.DeliveryUnknown
+		delete(s.steers, id)
+	}
 	s.mu.Unlock()
 	for _, id := range slices.Sorted(maps.Keys(s.texts)) {
 		text := s.texts[id]

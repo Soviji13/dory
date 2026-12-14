@@ -70,7 +70,8 @@ func portablePrompt(history []Message, request string) (string, bool) {
 	var entries []string
 	original, latest := -1, -1
 	for _, msg := range history {
-		if (msg.Role != "user" && msg.Role != "assistant") || strings.TrimSpace(msg.Text) == "" {
+		answer := msg.Role == asyncQuestionRole && msg.Status == questionDelivered
+		if (msg.Role != "user" && msg.Role != "assistant" && !answer) || strings.TrimSpace(msg.Text) == "" {
 			continue
 		}
 		if msg.Role == "user" {

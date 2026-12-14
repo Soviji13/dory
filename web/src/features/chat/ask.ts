@@ -51,3 +51,28 @@ export const askAnswerText = (questions: Question[], answers: string[][]) =>
   questions
     .map((q, i) => `${questions.length > 1 ? `**${q.header || q.question}**\n` : ""}${answers[i]?.length ? answers[i].join(", ") : "(sin respuesta)"}`)
     .join("\n\n");
+
+// isAsyncAskCall is the tool call of ask_user_async: its card is a message of
+// its own, so the call only shows when it failed.
+export const isAsyncAskCall = (m: Message) =>
+  m.role === "tool" && !!m.tool && m.status !== "failed" && (m.tool.tool === "ask_user_async" || /(^|[_:/])ask_user_async$/.test(m.tool.name));
+
+// asyncState reads the card of an asynchronous question; open ones and failed
+// deliveries can be answered.
+export function asyncState(m: Message): { id: string; state: string; open: boolean } {
+  const state = String(m.params?.state ?? "open");
+  return { id: String(m.params?.request_id ?? ""), state, open: state === "open" || state === "failed" };
+}
+
+export type AsyncDraft = { picked: string[]; text: string };
+
+// asyncDraftAnswers is what a draft sends, or nothing while a question is left.
+export function asyncDraftAnswers(questions: Question[], draft: AsyncDraft[]): string[][] | undefined {
+  const answers = questions.map((q, i) => {
+    const text = draft[i]?.text.trim();
+    const picked = draft[i]?.picked ?? [];
+    if (q.multi_select) return text ? [...picked, text] : picked;
+    return text ? [text] : picked.slice(0, 1);
+  });
+  return questions.length && answers.every((a) => a.length) ? answers : undefined;
+}

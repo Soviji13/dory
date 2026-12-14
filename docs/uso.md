@@ -25,6 +25,10 @@ Al desplegar el árbol, la fila de iconos se sustituye por una línea por hijo c
 
 Cuando termine el turno, abre el selector de modelos del hilo y elige un modelo en otro proveedor. Al enviar el siguiente mensaje, el proveedor recibe un extracto de la conversación y continúa en el mismo hilo y directorio de trabajo. En conversaciones largas, el extracto prioriza la petición inicial y los mensajes recientes. Vuelve a adjuntar cualquier archivo anterior que el nuevo proveedor necesite. Al elegir otro modelo, se muestra un separador pendiente. Si vuelves al modelo del último turno, el aviso desaparece. Al enviar con el modelo nuevo, el separador se guarda en el historial e indica si se transfirió contexto a otra sesión.
 
+## Preguntas que no detienen al agente
+
+Una tarjeta marcada «Puedes responder después» se contesta en el propio historial, con opciones o texto libre, mientras el agente sigue y el cuadro de mensajes queda libre. La tarjeta indica si la respuesta está enviándose, en cola, entregada o sin confirmar. Si el proveedor no admite entrada durante el turno, la respuesta espera en la cola y se puede retirar. Detener el hilo cancela las respuestas en cola.
+
 ## Citar texto
 
 Selecciona texto con un hilo abierto y elige **Citar** para añadirlo al mensaje, o **Responder** para escribir una respuesta a ese fragmento. Las citas se apilan encima del cuadro de mensaje. Puedes quitar una cita con su ×. Al enviar, se incluye cada fragmento con su respuesta y el texto que hayas escrito en el cuadro principal.

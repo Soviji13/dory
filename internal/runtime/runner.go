@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"github.com/migueel15/dory/internal/mesh/peerapi"
 	"log"
@@ -47,6 +48,11 @@ type threadRunner struct {
 	secrets map[string]secretWaiter
 	// native are the requests the harness of the open turn made.
 	native map[string]bool
+	// deliveries holds, per delivery in flight, the interrupts seen when it
+	// started; answering is the question the starting turn answers.
+	deliveries map[string]int
+	interrupts int
+	answering  string
 	// starter waits for the turn being started, if a caller does.
 	starter chan error
 }
@@ -103,6 +109,10 @@ const (
 	cmdRequestOpened
 	cmdTurnEnded
 	cmdStarted
+	cmdAskAsync
+	cmdAnswerAsync
+	cmdDelivered
+	cmdDropRewound
 )
 
 // command is one order for the actor. Fields are used by the kinds that need
@@ -128,8 +138,11 @@ type command struct {
 	// provider switch; an agent's change waits for a running turn.
 	deferred bool
 
-	thread  data.Thread
-	outcome turnOutcome
+	thread   data.Thread
+	outcome  turnOutcome
+	ask      *asyncQuestion
+	delivery harness.DeliveryStatus
+
 	// started is the turn a start prepared, or startErr why it failed.
 	started  startedTurn
 	startErr error
@@ -203,6 +216,10 @@ func init() {
 	on(cmdTurnEnded, (*threadRunner).turnEnded, turnStates...)
 	on(cmdTurnEnded, (*threadRunner).turnEnded, stateStopping)
 	on(cmdStarted, (*threadRunner).started, stateStarting, stateStopping)
+	on(cmdAskAsync, (*threadRunner).askAsync, anyState...)
+	on(cmdAnswerAsync, (*threadRunner).answerAsync, anyState...)
+	on(cmdDelivered, (*threadRunner).delivered, anyState...)
+	on(cmdDropRewound, (*threadRunner).dropRewound, anyState...)
 }
 
 var (
@@ -226,7 +243,7 @@ func refused(kind cmdKind) error {
 
 func (m *Manager) newRunner(id string) *threadRunner {
 	r := &threadRunner{m: m, id: id, cmds: make(chan *command), done: make(chan struct{}),
-		waiters: map[string]chan [][]string{}, secrets: map[string]secretWaiter{}, native: map[string]bool{}}
+		waiters: map[string]chan [][]string{}, secrets: map[string]secretWaiter{}, native: map[string]bool{}, deliveries: map[string]int{}}
 	r.queue = m.loadQueue(id)
 	r.publishView()
 	return r
@@ -345,7 +362,7 @@ func (r *threadRunner) handle(c *command) result {
 // persist stores the queue so a restart keeps it.
 func (r *threadRunner) persist() {
 	r.publishView()
-	if err := r.m.saveQueue(r.id, r.queue); err != nil {
+	if err := r.m.saveQueue(r.id, r.queue, nil); err != nil {
 		log.Printf("runtime: save queue of %s: %v", r.id, err)
 	}
 	if len(r.queue) == 0 && !r.queued {
@@ -356,7 +373,7 @@ func (r *threadRunner) persist() {
 }
 
 func (m *Manager) loadQueue(id string) []Queued {
-	rows, err := m.db.Query(`SELECT run_id, text, files, sender_thread_id FROM thread_queue WHERE thread_id = ? ORDER BY position`, id)
+	rows, err := m.db.Query(`SELECT run_id, text, files, sender_thread_id, question_id FROM thread_queue WHERE thread_id = ? ORDER BY position`, id)
 	if err != nil {
 		log.Printf("runtime: load queue of %s: %v", id, err)
 		return nil
@@ -366,7 +383,7 @@ func (m *Manager) loadQueue(id string) []Queued {
 	for rows.Next() {
 		var q Queued
 		var files string
-		if rows.Scan(&q.RunID, &q.Text, &files, &q.Sender) == nil {
+		if rows.Scan(&q.RunID, &q.Text, &files, &q.Sender, &q.Question) == nil {
 			_ = json.Unmarshal([]byte(files), &q.Files)
 			out = append(out, q)
 		}
@@ -374,7 +391,8 @@ func (m *Manager) loadQueue(id string) []Queued {
 	return out
 }
 
-func (m *Manager) saveQueue(id string, queue []Queued) error {
+// saveQueue replaces the stored queue; also writes in the same transaction.
+func (m *Manager) saveQueue(id string, queue []Queued, also func(*sql.Tx) error) error {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return err
@@ -386,8 +404,13 @@ func (m *Manager) saveQueue(id string, queue []Queued) error {
 	at := now()
 	for i, q := range queue {
 		files, _ := json.Marshal(q.Files)
-		if _, err = tx.Exec(`INSERT INTO thread_queue(thread_id, run_id, position, text, files, sender_thread_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			id, q.RunID, i, q.Text, string(files), q.Sender, at); err != nil {
+		if _, err = tx.Exec(`INSERT INTO thread_queue(thread_id, run_id, position, text, files, sender_thread_id, created_at, question_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, q.RunID, i, q.Text, string(files), q.Sender, at, q.Question); err != nil {
+			return err
+		}
+	}
+	if also != nil {
+		if err := also(tx); err != nil {
 			return err
 		}
 	}
@@ -416,6 +439,9 @@ func (r *threadRunner) editQueued(c *command) result {
 	if i < 0 {
 		return result{err: errNotQueue}
 	}
+	if r.queue[i].Question != "" {
+		return result{err: errBadState}
+	}
 	r.queue[i].Text = c.text
 	r.persist()
 	return result{}
@@ -426,8 +452,10 @@ func (r *threadRunner) cancelQueued(c *command) result {
 	if i < 0 {
 		return result{err: errNotQueue}
 	}
+	question := r.queue[i].Question
 	r.queue = slices.Delete(r.queue, i, i+1)
 	r.persist()
+	r.m.questionOutcome(r.id, question, questionCancelled, "")
 	return result{}
 }
 
@@ -443,6 +471,10 @@ func (r *threadRunner) toHead(run string) error {
 }
 
 func (r *threadRunner) steer(c *command) result {
+	// An answer never stops a turn.
+	if i := r.index(c.run); i >= 0 && r.queue[i].Question != "" {
+		return result{err: errBadState}
+	}
 	if err := r.toHead(c.run); err != nil {
 		return result{err: err}
 	}
@@ -452,6 +484,10 @@ func (r *threadRunner) steer(c *command) result {
 }
 
 func (r *threadRunner) steerStopping(c *command) result {
+	// An answer never stops a turn.
+	if i := r.index(c.run); i >= 0 && r.queue[i].Question != "" {
+		return result{err: errBadState}
+	}
 	if err := r.toHead(c.run); err != nil {
 		return result{err: err}
 	}
@@ -478,6 +514,10 @@ func (r *threadRunner) stop() {
 }
 
 func (r *threadRunner) interrupt(c *command) result {
+	r.interrupts++
+	for _, q := range r.queue {
+		r.m.questionOutcome(r.id, q.Question, questionCancelled, "")
+	}
 	r.queue = nil
 	r.persist()
 	if r.state.busy() {
@@ -498,9 +538,11 @@ func (r *threadRunner) startNow(c *command) result {
 func (r *threadRunner) begin(ctx context.Context, q Queued, wait bool) result {
 	t, err := r.m.local(ctx, r.id)
 	if err != nil {
+		r.m.questionOutcome(r.id, q.Question, questionFailed, "start_failed")
 		return result{err: err}
 	}
-	r.origin = q.origin
+	r.origin, r.runID, r.answering = q.origin, q.RunID, q.Question
+	r.m.questionOutcome(r.id, q.Question, questionDispatching, "")
 	r.setState(stateStarting)
 	turnCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r.cancel, r.starter = cancel, nil
@@ -526,7 +568,10 @@ func (r *threadRunner) started(c *command) result {
 			starter <- err
 		}
 	}
+	answering := r.answering
+	r.answering = ""
 	if c.startErr != nil {
+		r.m.questionOutcome(r.id, answering, questionFailed, "start_failed")
 		r.cancel()
 		r.cancel = nil
 		if r.state == stateStopping {
@@ -546,6 +591,7 @@ func (r *threadRunner) started(c *command) result {
 	if r.state == stateStarting {
 		r.setState(stateRunning)
 	}
+	r.m.questionOutcome(r.id, answering, questionDelivered, "")
 	go r.follow(c.ctx, c.started)
 	answer(nil)
 	return result{}

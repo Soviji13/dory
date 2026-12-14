@@ -15,7 +15,7 @@ import (
 )
 
 var deferredCore = []string{
-	"ask_user", "create_issue", "ensure_thread_task", "get_task", "plan_edit",
+	"ask_user", "ask_user_async", "create_issue", "ensure_thread_task", "get_task", "plan_edit",
 	"plan_read", "plan_write", "recall", "remember", "request_secret", "save_task", "search",
 }
 
@@ -25,7 +25,7 @@ func TestDeferredExposureListsCoreAndMeta(t *testing.T) {
 		toolindex.ModeCode: deferredCore,
 		// A chat thread hides the task, plan and pull groups, so only the core
 		// tools of the groups it exposes stay loaded.
-		toolindex.ModeChat: {"ask_user", "recall", "remember", "request_secret", "search"},
+		toolindex.ModeChat: {"ask_user", "ask_user_async", "recall", "remember", "request_secret", "search"},
 	} {
 		want := append(append([]string{}, core...), "tool_call", "tool_search")
 		slices.Sort(want)

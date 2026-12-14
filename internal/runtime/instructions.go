@@ -35,6 +35,8 @@ var instructionSections = []instructionSection{
 	{[]string{"thread_create", "list_threads", "thread_send"}, `## Threads
 - Create a thread with thread_create only when the user asks for a new thread, a new chat or to continue in another project. To switch projects, pass the target project, mode "code" and a brief handoff in prompt. Leave the original thread, task and working tree intact. "Subagent", "delegate" and "in parallel" mean subagent_spawn.
 - When the user names another thread, find it with list_threads. Write to it with thread_send.`},
+	{[]string{"ask_user", "ask_user_async"}, `## Questions
+- Use Dory's ask_user when you need an answer or approval before continuing. Use Dory's ask_user_async when the user can answer later while you work on independent steps. Prefer these Dory tools over provider-native questions and plain-text option lists. An asynchronous acknowledgement only confirms publication. Never assume an answer, poll for it, or perform dependent work before the user replies. Use request_secret for secrets.`},
 	{[]string{"request_secret"}, `## Secrets
 - Ask for passwords, sudo passwords, tokens, API keys, PINs and 2FA codes with request_secret, never in the chat. Several values go in one call as fields.
 - You get file paths, not values. Read a file only inside the command that uses it (sudo -S -p '' cmd < "$file", tool --token "$(cat "$file")") and never print it.`},

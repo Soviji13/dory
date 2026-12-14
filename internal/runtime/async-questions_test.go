@@ -1,0 +1,175 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/migueel15/dory/internal/data"
+	"github.com/migueel15/dory/internal/harness"
+)
+
+// holder is a provider whose turn runs until the test releases it. With
+// deliver set its session also takes answers while it runs.
+type holder struct {
+	release chan struct{}
+	deliver chan harness.DeliveryStatus
+	got     chan harness.AsyncAnswer
+}
+
+func (holder) Info() harness.Info                      { return harness.Info{ID: "holder"} }
+func (holder) Detect(context.Context) Status           { return Status{ID: "holder", Installed: true} }
+func (holder) Usage(context.Context) ([]Window, error) { return nil, ErrNoUsage }
+func (h holder) Start(ctx context.Context, _ Turn) (Session, error) {
+	events := make(chan Event, 1)
+	go func() {
+		defer close(events)
+		select {
+		case <-h.release:
+			events <- harness.TurnEnded{Reason: harness.Completed}
+		case <-ctx.Done():
+		}
+	}()
+	s := adapt(events, func(string, [][]string) error { return ErrNoRequest })
+	if h.deliver != nil {
+		return steerable{s, h}, nil
+	}
+	return s, nil
+}
+
+type steerable struct {
+	Session
+	h holder
+}
+
+func (s steerable) DeliverAsyncAnswer(_ context.Context, a harness.AsyncAnswer) harness.DeliveryStatus {
+	s.h.got <- a
+	return <-s.h.deliver
+}
+
+func startHolder(t *testing.T, h holder) (*Manager, *data.Store, string, string) {
+	t.Helper()
+	ctx := context.Background()
+	m, store := manager(t, 0)
+	m.registry.Register(h)
+	th, _ := registerTestThread(ctx, m, data.Thread{Provider: "holder"})
+	if err := m.Send(ctx, th.ID, "empieza"); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, store, th.ID, "working")
+	id, err := m.AskAsync(ctx, th.ID, []Question{{Question: "¿Resolución?", Options: []harness.Option{{Label: "1080p"}, {Label: "1440p"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, store, th.ID, id
+}
+
+func state(t *testing.T, m *Manager, thread, id string) string {
+	t.Helper()
+	q, err := m.question(context.Background(), thread, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q.State
+}
+
+func TestAsyncQuestionDoesNotWaitAndQueuesItsAnswer(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{})}
+	m, store, thread, id := startHolder(t, h)
+	if reqs, _ := m.Requests(ctx, thread); len(reqs) != 0 {
+		t.Fatalf("requests: %+v", reqs)
+	}
+	wait(t, store, thread, "working")
+
+	if err := m.Answer(ctx, thread, id, [][]string{{""}}); err == nil {
+		t.Fatal("an empty answer was taken")
+	}
+	answer := [][]string{{"1440p"}}
+	if err := m.Answer(ctx, thread, id, answer); err != nil {
+		t.Fatal(err)
+	}
+	queue := m.Queue(thread)
+	if len(queue) != 1 || queue[0].Question != id || state(t, m, thread, id) != questionQueued {
+		t.Fatalf("queue: %+v", queue)
+	}
+	// The same answer again is not a second delivery; another one conflicts.
+	if err := m.Answer(ctx, thread, id, answer); err != nil || len(m.Queue(thread)) != 1 {
+		t.Fatalf("repeat: %v", err)
+	}
+	if err := m.Answer(ctx, thread, id, [][]string{{"1080p"}}); !errors.Is(err, errAnswered) {
+		t.Fatalf("conflict: %v", err)
+	}
+	if err := m.EditQueued(ctx, thread, queue[0].RunID, "otra cosa"); err == nil {
+		t.Fatal("a queued answer was edited")
+	}
+	if err := m.Interrupt(ctx, thread); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, store, thread, "idle")
+	if got := state(t, m, thread, id); got != questionCancelled || len(m.Queue(thread)) != 0 {
+		t.Fatalf("after interrupt: %s", got)
+	}
+}
+
+func TestAsyncAnswerGoesIntoTheRunningTurn(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{}), deliver: make(chan harness.DeliveryStatus), got: make(chan harness.AsyncAnswer)}
+	m, store, thread, id := startHolder(t, h)
+	if err := m.Answer(ctx, thread, id, [][]string{{"1440p"}}); err != nil {
+		t.Fatal(err)
+	}
+	a := <-h.got
+	if a.Native || a.Questions[0].Answer[0] != "1440p" {
+		t.Fatalf("delivery: %+v", a)
+	}
+	updates, stop := m.Subscribe(thread)
+	defer stop()
+	h.deliver <- harness.DeliveryAdmitted
+	for u := range updates {
+		if u.Message != nil && u.Message.Status == questionDelivered {
+			break
+		}
+	}
+	close(h.release)
+	wait(t, store, thread, "idle")
+	msgs, _ := m.Messages(ctx, thread)
+	users := 0
+	for _, msg := range msgs {
+		if msg.Role == "user" {
+			users++
+		}
+	}
+	if users != 1 || len(m.Queue(thread)) != 0 {
+		t.Fatalf("an extra turn: %+v", msgs)
+	}
+}
+
+func TestAsyncQuestionBelongsToItsThread(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{})}
+	m, store, _, id := startHolder(t, h)
+	other, _ := registerTestThread(ctx, m, data.Thread{Provider: "holder"})
+	if err := m.Answer(ctx, other.ID, id, [][]string{{"1440p"}}); !errors.Is(err, ErrNoRequest) {
+		t.Fatalf("other thread: %v", err)
+	}
+	close(h.release)
+	_ = store
+}
+
+func TestAsyncAnswerAfterTheTurnStartsOne(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{}, 1)}
+	m, store, thread, id := startHolder(t, h)
+	h.release <- struct{}{}
+	wait(t, store, thread, "idle")
+	if err := m.Answer(ctx, thread, id, [][]string{{"1440p"}}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, store, thread, "working")
+	h.release <- struct{}{}
+	wait(t, store, thread, "idle")
+	if got := state(t, m, thread, id); got != questionDelivered {
+		t.Fatalf("state: %s", got)
+	}
+}

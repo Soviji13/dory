@@ -11,6 +11,8 @@ import { ImageCard, imageRef } from "./image-card";
 import { MemoryCitations,extractMemoryCitations } from "./memory-citation";
 import { ModelChangeDivider,readModelChange } from "./model-change";
 import { NativeQuestionCard,QuestionCard,openAsk } from "./question-card";
+import { AsyncQuestionCard } from "./async-question-card";
+import { isAsyncAskCall } from "./ask";
 import { Artifacts,Changes,LayoutMessage,QuestionStep,Reasoning,StepLine,Worked,WorkedBlock,layout } from "./steps";
 import { rehypeFade,useSmoothText } from "./stream";
 import { AgentMessage,agentNote } from "./subagents";
@@ -52,7 +54,7 @@ export const Messages = memo(function Messages({ threadId, messages: all, runnin
   // harness's session file; the question message Dory saved does not, so
   // when the call is there it is the one shown.
   const messages = useMemo(() => {
-    const ms = latestTodos(hideChanges ? all.filter((m) => m.role !== "changes") : all);
+    const ms = latestTodos(all.filter((m) => !isAsyncAskCall(m) && !(hideChanges && m.role === "changes")));
     return ms.some(isAsk) ? ms.filter((m) => m.role !== "question") : ms;
   }, [all, hideChanges]);
   // A question is open while it is still waiting and nothing the user sent came after it.
@@ -83,6 +85,7 @@ function latestTodos(ms: Message[]): Message[] {
 export const Entry = memo(function Entry({ m, threadId = "", fresh = false, openQuestion = false, artifacts }: { m: Message; threadId?: string; fresh?: boolean; openQuestion?: boolean; artifacts?: ArtifactRef[] }) {
   switch (m.role) {
     case "user":
+      if (m.code === "question.answer") return <p data-message className="text-right text-xs text-slate-500 dark:text-muted">Respuesta enviada al agente</p>;
       { const note = agentNote(m); if (note) return <AgentMessage note={note} />; }
       return (
         <div data-message className={`group flex flex-col items-end ${fresh ? "msg-in" : ""}`}>
@@ -113,6 +116,8 @@ export const Entry = memo(function Entry({ m, threadId = "", fresh = false, open
       return m.tool ? <ToolCard m={m} /> : <StepLine run={[m]} />;
     case "plan":
       return m.tool?.kind === "todo" ? <TodoCard m={m} /> : <PlanCard m={m} />;
+    case "async-question":
+      return <AsyncQuestionCard m={m} threadId={threadId} />;
     case "question":
       return openQuestion ? <QuestionCard m={m} /> : <QuestionStep m={m} />;
     case "model-change":

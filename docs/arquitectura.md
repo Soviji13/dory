@@ -32,6 +32,8 @@ En la web, `web/src/features/` agrupa el tablero, el chat, el compositor, GitHub
 5. Las suscripciones SSE del hilo reciben los eventos; la web los aplica y puede reanudar con `Last-Event-ID`. Si detecta un hueco en un delta, vuelve a consultar el hilo y reconecta para recuperar el texto en curso.
 6. Al terminar, el actor decide cola, reconducción y estado. El estado de un hilo es local y se anuncia a los pares sin pasar por el registro replicado (ADR-036).
 
+Las preguntas asíncronas (`ask_user_async` y las propias de Codex) no pasan por las solicitudes pendientes: se guardan en `thread_questions` y el actor del hilo entrega la respuesta dentro del turno, en uno nuevo o por la cola ([ADR-060](adr/adr-060-preguntas-asincronas.md)).
+
 ## Datos heredados
 
 `internal/config/config.go` mantiene `~/.local/share/dory` (o `$XDG_DATA_HOME/dory`) como directorio de datos si ya contiene `dory.db`: hay nodos que arrancaron con esa ruta y moverla los dejaría sin su base. Por eso no se elimina. Los mensajes guardados antes de los códigos (`code`) y las llamadas anteriores a `kind` siguen leyéndose (`legacyTool`, `LegacyStep`).

@@ -29,6 +29,7 @@ var coreTools = map[string]bool{
 	"remember":           true,
 	"search":             true,
 	"ask_user":           true,
+	"ask_user_async":     true,
 	"request_secret":     true,
 	"create_issue":       true,
 }

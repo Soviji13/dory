@@ -63,6 +63,9 @@ func (m *Manager) Revert(ctx context.Context, id, messageID string) (Reverted, e
 		return Reverted{}, err
 	}
 	m.CloseLive(id)
+	if err := m.do(id, &command{kind: cmdDropRewound, ctx: ctx}).err; err != nil {
+		return Reverted{}, err
+	}
 	if ok {
 		workspace.DropSnapshots(ctx, root, id, snap.At)
 	} else if !sent.IsZero() {
