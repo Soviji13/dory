@@ -34,7 +34,7 @@ func ListFolders(dir string, showHidden bool) (map[string]any, error) {
 	if dir == "" {
 		dir, _ = os.UserHomeDir()
 	}
-	dir = filepath.Clean(dir)
+	dir = filepath.Clean(normalizeFolderDir(dir))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.Invalid, err, "the folder cannot be read")
@@ -55,7 +55,11 @@ func ListFolders(dir string, showHidden bool) (map[string]any, error) {
 	if parent == dir {
 		parent = ""
 	}
-	return map[string]any{"path": dir, "parent": parent, "home": home, "folders": folders}, nil
+	res := map[string]any{"path": dir, "parent": parent, "home": home, "folders": folders}
+	if drives := listDrives(); len(drives) > 0 {
+		res["drives"] = drives
+	}
+	return res, nil
 }
 
 // ListGitHubRepos lists the repositories the gh CLI of this node can see, so
