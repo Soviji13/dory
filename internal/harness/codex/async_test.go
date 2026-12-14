@@ -1,6 +1,9 @@
 package codex
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/migueel15/dory/internal/harness"
@@ -27,5 +30,44 @@ func TestAsyncAgentMessageBecomesAQuestion(t *testing.T) {
 	}
 	if _, ok := events[0].(harness.TextDone); !ok {
 		t.Fatalf("plain text changed: %T", events[0])
+	}
+}
+
+func TestSteerFailureOnlyRequeuesWhatWasNotTaken(t *testing.T) {
+	for _, x := range []struct {
+		code    int
+		message string
+		data    string
+		want    harness.DeliveryStatus
+	}{
+		{-32600, "no active turn to steer", ``, harness.DeliveryNotAdmitted},
+		{-32600, "expected active turn id `a` but found `b`", ``, harness.DeliveryNotAdmitted},
+		{-32600, "cannot steer", `{"codexErrorInfo":{"activeTurnNotSteerable":{}}}`, harness.DeliveryNotAdmitted},
+		{-32602, "input is too large", ``, harness.DeliveryRejected},
+		{-32603, "internal error", ``, harness.DeliveryUnknown},
+	} {
+		if got := steerFailure(x.code, x.message, []byte(x.data)); got != x.want {
+			t.Errorf("%s: %v", x.message, got)
+		}
+	}
+}
+
+func TestHistoryRebuildsAnAnsweredQuestionOnce(t *testing.T) {
+	lines := []string{
+		`{"timestamp":"2026-12-12T10:00:00Z","type":"response_item","payload":{"type":"function_call","name":"request_user_input_async","call_id":"call_1","arguments":"{}"}}`,
+		`{"timestamp":"2026-12-12T10:00:01Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"call_1","delivery":"async","content":[{"type":"Text","text":"¿Cuál?\n- A"}],"questions":[{"title":"¿Cuál?","options":["A"]}]}}}`,
+		`{"timestamp":"2026-12-12T10:00:02Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":"{\"accepted\":true}"}}`,
+		`{"timestamp":"2026-12-12T10:00:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"<send_user_message_question_reply>\n[{\"answer\":\"A\",\"question\":\"¿Cuál?\",\"questionItemId\":\"[\\\"request_user_input_async\\\",\\\"call_1\\\",0]\"}]\n</send_user_message_question_reply>"}]}}`,
+	}
+	path := filepath.Join(t.TempDir(), "rollout.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := Codex{}.Read(t.Context(), harness.External{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 1 || msgs[0].Role != asyncRole || msgs[0].Params["state"] != "delivered" || msgs[0].Tool.Questions[0].Answer[0] != "A" {
+		t.Fatalf("history: %+v", msgs)
 	}
 }

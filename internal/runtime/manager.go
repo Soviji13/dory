@@ -574,6 +574,8 @@ type startedTurn struct {
 	run     string
 	root    string
 	base    string
+	// question is the asynchronous question this turn answers.
+	question string
 }
 
 // turnTools is the harness policy of a thread's mode: chat turns cannot run
@@ -630,7 +632,7 @@ func (m *Manager) start(ctx context.Context, t data.Thread, q Queued) (startedTu
 		}
 	}
 	startedAt := now()
-	turn := Turn{ThreadID: t.ID, RunID: run, Dir: dir, Text: prompt, Model: t.Model, Effort: t.Effort, Session: session, Attachments: files,
+	turn := Turn{ReportAdmission: q.Question != "", ThreadID: t.ID, RunID: run, Dir: dir, Text: prompt, Model: t.Model, Effort: t.Effort, Session: session, Attachments: files,
 		FullAccess: t.RuntimeMode != "approval-required", Tools: turnTools(t.Mode)}
 	historyChars := len(turn.Text) - len(userPrompt)
 	if err := m.prepareMCP(ctx, t, &turn); err != nil {
@@ -675,7 +677,7 @@ func (m *Manager) start(ctx context.Context, t data.Thread, q Queued) (startedTu
 	m.save(ctx, Message{ID: run + ":user", ThreadID: t.ID, RunID: run, Role: "user", Code: code, Text: text, Detail: attachmentsDetail(files), CreatedAt: startedAt, SenderThreadID: q.Sender})
 	m.clearTaskValidating(ctx, t)
 	return startedTurn{thread: t, session: sessionRun, marker: marker, change: change,
-		usage: newLedger(userPrompt, len(turn.Text)-len(prompt), historyChars), run: run, root: root, base: base}, nil
+		usage: newLedger(userPrompt, len(turn.Text)-len(prompt), historyChars), run: run, root: root, base: base, question: q.Question}, nil
 }
 
 type turnSettings struct {
@@ -1131,7 +1133,30 @@ func (m *Manager) importExternal(ctx context.Context, thread string, e External)
 		return err
 	}
 	for _, msg := range msgs {
-		if at, err := time.Parse(time.RFC3339Nano, msg.CreatedAt); err == nil && !at.After(cutoff) {
+		answered := false
+		if msg.Role == asyncQuestionRole && msg.Tool != nil {
+			// A question Dory already has takes the answer given outside it.
+			var answers [][]string
+			for _, q := range msg.Tool.Questions {
+				answers = append(answers, q.Answer)
+			}
+			res := m.do(thread, &command{kind: cmdReconcile, ctx: ctx, ask: &asyncQuestion{SourceItemID: msg.ID, Answers: answers}})
+			if res.err != nil {
+				return res.err
+			}
+			if res.req != "" {
+				continue
+			}
+			if msg.Status == "delivered" {
+				// An imported card gets its answer even if it is an old one.
+				var open bool
+				if err := m.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM thread_messages WHERE id = ? AND status <> 'delivered')`, thread+":"+msg.ID).Scan(&open); err != nil {
+					return err
+				}
+				answered = open
+			}
+		}
+		if at, err := time.Parse(time.RFC3339Nano, msg.CreatedAt); err == nil && !at.After(cutoff) && !answered {
 			continue
 		}
 		harnessID := msg.ID
@@ -1140,7 +1165,7 @@ func (m *Manager) importExternal(ctx context.Context, thread string, e External)
 		if err := m.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM thread_messages WHERE id IN (?, ?))`, msg.ID, harnessID).Scan(&known); err != nil {
 			return err
 		}
-		if known {
+		if known && !answered {
 			continue
 		}
 		msg.ThreadID, msg.Streaming = thread, false

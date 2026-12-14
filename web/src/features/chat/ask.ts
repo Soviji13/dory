@@ -91,3 +91,8 @@ export function splitAnswer(answer: string): { text: string; files: { id: string
   const text = answer.slice(0, at).trim();
   return { text: text === "(ver adjuntos)" ? "" : text, files };
 }
+
+// asyncEditable says whether a card takes an answer now. A sent answer blocks it
+// until its state moves; a delivery that failed can be retried.
+export const asyncEditable = (state: string, sending: boolean, sent: boolean) =>
+  (state === "failed" && !sending) || (state === "open" && !sending && !sent);

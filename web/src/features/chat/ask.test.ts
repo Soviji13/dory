@@ -1,7 +1,7 @@
 // @ts-nocheck -- runs with node:test; the project has no @types/node
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isAsk, openAsk, isAsyncAskCall, asyncDraftAnswers, splitAnswer } from "./ask.js";
+import { isAsk, openAsk, isAsyncAskCall, asyncDraftAnswers, asyncEditable, splitAnswer } from "./ask.js";
 
 const questionMsg = (id: string, status: string, answer?: string[]) => ({
   id,
@@ -87,4 +87,11 @@ test("an asynchronous question is neither a blocking ask nor sends partial answe
     asyncDraftAnswers(questions, [{ picked: ["1440p"], text: "" }, { picked: ["a"], text: " b " }]),
     [["1440p"], ["a", "b"]],
   );
+});
+
+test("a delivery that failed after the request succeeded can be retried", () => {
+  assert.equal(asyncEditable("open", false, true), false);
+  assert.equal(asyncEditable("failed", false, true), true);
+  assert.equal(asyncEditable("failed", true, false), false);
+  for (const state of ["dispatching", "queued", "delivered", "uncertain", "history"]) assert.equal(asyncEditable(state, false, false), false);
 });

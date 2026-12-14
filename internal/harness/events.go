@@ -85,6 +85,8 @@ const (
 type TurnEnded struct {
 	Reason EndReason
 	Error  string
+	// NotSent says the input of the turn certainly never reached the model.
+	NotSent bool `json:",omitempty"`
 }
 
 func (TextDelta) isEvent()        {}

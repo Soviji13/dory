@@ -113,6 +113,8 @@ const (
 	cmdAnswerAsync
 	cmdDelivered
 	cmdDropRewound
+	cmdSettle
+	cmdReconcile
 )
 
 // command is one order for the actor. Fields are used by the kinds that need
@@ -142,6 +144,7 @@ type command struct {
 	outcome  turnOutcome
 	ask      *asyncQuestion
 	delivery harness.DeliveryStatus
+	code     string
 
 	// started is the turn a start prepared, or startErr why it failed.
 	started  startedTurn
@@ -220,6 +223,8 @@ func init() {
 	on(cmdAnswerAsync, (*threadRunner).answerAsync, anyState...)
 	on(cmdDelivered, (*threadRunner).delivered, anyState...)
 	on(cmdDropRewound, (*threadRunner).dropRewound, anyState...)
+	on(cmdSettle, (*threadRunner).settleStarted, anyState...)
+	on(cmdReconcile, (*threadRunner).reconcile, anyState...)
 }
 
 var (
@@ -591,7 +596,6 @@ func (r *threadRunner) started(c *command) result {
 	if r.state == stateStarting {
 		r.setState(stateRunning)
 	}
-	r.m.questionOutcome(r.id, answering, questionDelivered, "")
 	go r.follow(c.ctx, c.started)
 	answer(nil)
 	return result{}

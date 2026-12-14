@@ -9,7 +9,7 @@ Algunas preguntas pueden responderse mientras el agente sigue trabajando. `ask_u
 
 ## Decision
 
-Las preguntas asíncronas se guardan en `thread_questions`, separadas de las solicitudes bloqueantes: no ponen el hilo en espera y sobreviven al turno y al reinicio. La tarjeta del chat se deriva de esa fila. El actor del hilo decide la vía al recibir la respuesta, no al publicar la pregunta: dentro del turno que preguntó si la sesión implementa `harness.AsyncAnswerReceiver`; si no, como un turno nuevo o en la cola del hilo. Un envío sin acuse queda como incierto y no se repite. Una respuesta nunca para un turno, y detener el hilo cancela las que estuvieran en cola.
+Las preguntas asíncronas se guardan en `thread_questions`, separadas de las solicitudes bloqueantes: no ponen el hilo en espera y sobreviven al turno y al reinicio. La tarjeta del chat se deriva de esa fila. El actor del hilo decide la vía al recibir la respuesta, no al publicar la pregunta: dentro del turno que preguntó si la sesión implementa `harness.AsyncAnswerReceiver`; si no, como un turno nuevo o en la cola del hilo. Un envío sin acuse queda como incierto y no se repite. Iniciar un turno no cuenta como entrega: hace falta una señal del proveedor (salida del modelo o el acuse de `turn/start`); sin ella la pregunta queda fallida si consta que no salió, o incierta. La historia guardada de Codex reconstruye tarjetas de solo lectura y concilia sus respuestas sin enviar nada. Una respuesta nunca para un turno, y detener el hilo cancela las que estuvieran en cola.
 
 ## Consequences
 

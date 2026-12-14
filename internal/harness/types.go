@@ -55,6 +55,8 @@ type Turn struct {
 	Effort      string
 	Session     string
 	Attachments []Attachment
+	// ReportAdmission asks for InputAdmitted: the turn carries an answer.
+	ReportAdmission bool
 	// FullAccess skips the harness approval prompts.
 	FullAccess bool
 	// Tools says which tools the harness must refuse for this turn. It is

@@ -2,16 +2,17 @@ package opencode
 
 import (
 	"context"
-	"slices"
+	"errors"
+	"net/http"
 	"time"
 
 	"github.com/migueel15/dory/internal/harness"
 )
 
 // DeliverAsyncAnswer puts the answer in the session's inbox to be steered into
-// the running execution. It reports admission only once the agent took it:
-// an item still waiting when the turn ends is withdrawn, so it cannot run on
-// its own later.
+// the running execution. Delivered items move from the inbox to the messages of
+// the session, and cancelling one that is gone does nothing: admission is read
+// from the message with its id, never from the inbox or the cancel alone.
 func (s *openCodeSession) DeliverAsyncAnswer(ctx context.Context, a harness.AsyncAnswer) harness.DeliveryStatus {
 	s.mu.Lock()
 	session := s.session
@@ -31,22 +32,41 @@ func (s *openCodeSession) DeliverAsyncAnswer(ctx context.Context, a harness.Asyn
 		defer cancel()
 		return s.api.do(ctx, method, path, body, out)
 	}
+	status := func(err error) int {
+		var e *openCodeStatus
+		if errors.As(err, &e) {
+			return e.code
+		}
+		return 0
+	}
 	// resume false: it never starts an execution of its own.
 	if err := request("POST", base+"/prompt", map[string]any{"id": id, "text": a.Text, "delivery": "steer", "resume": false}, nil); err != nil {
+		switch status(err) {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+			return harness.DeliveryRejected
+		case http.StatusNotFound:
+			return harness.DeliveryNotAdmitted
+		}
 		return harness.DeliveryUnknown
 	}
-	waiting := func() (bool, error) {
+	pending := func() (bool, error) {
 		var res struct {
 			Data []struct {
 				ID string `json:"id"`
 			} `json:"data"`
 		}
 		err := request("GET", base+"/inbox", nil, &res)
-		return slices.ContainsFunc(res.Data, func(x struct {
-			ID string `json:"id"`
-		}) bool {
-			return x.ID == id
-		}), err
+		for _, x := range res.Data {
+			if x.ID == id {
+				return true, err
+			}
+		}
+		return false, err
+	}
+	// taken is known only when the server says yes or "no such message".
+	taken := func() (yes, known bool) {
+		err := request("GET", base+"/message/"+id, nil, nil)
+		return err == nil, err == nil || status(err) == http.StatusNotFound
 	}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -59,18 +79,25 @@ func (s *openCodeSession) DeliverAsyncAnswer(ctx context.Context, a harness.Asyn
 			ended = true
 		case <-tick.C:
 		}
-		if pending, err := waiting(); err == nil && !pending {
-			return harness.DeliveryAdmitted
-		}
-		if ended {
-			if request("DELETE", base+"/inbox/"+id, nil, nil) == nil {
-				return harness.DeliveryNotAdmitted
-			}
-			// Not found: the agent may have taken it meanwhile.
-			if pending, err := waiting(); err == nil && !pending {
+		waiting, err := pending()
+		if err == nil && !waiting {
+			if yes, _ := taken(); yes {
 				return harness.DeliveryAdmitted
 			}
-			return harness.DeliveryUnknown
 		}
+		if !ended {
+			continue
+		}
+		cancelled := err == nil && waiting && request("DELETE", base+"/inbox/"+id, nil, nil) == nil
+		yes, known := taken()
+		switch {
+		case yes:
+			return harness.DeliveryAdmitted
+		case cancelled && known:
+			if still, err := pending(); err == nil && !still {
+				return harness.DeliveryNotAdmitted
+			}
+		}
+		return harness.DeliveryUnknown
 	}
 }

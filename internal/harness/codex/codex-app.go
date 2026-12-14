@@ -134,7 +134,9 @@ type codexRPC struct {
 	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
-		Message string `json:"message"`
+		Code    int             `json:"code"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data"`
 	} `json:"error"`
 }
 
@@ -165,15 +167,16 @@ func (s *codexSession) response(r codexRPC, emit func(harness.Event)) {
 	s.mu.Unlock()
 	if steering {
 		// A refused steer (the turn ended or changed) does not fail the turn.
+		status := harness.DeliveryAdmitted
 		if r.Error != nil {
-			steer <- harness.DeliveryNotAdmitted
-		} else {
-			steer <- harness.DeliveryAdmitted
+			status = steerFailure(r.Error.Code, r.Error.Message, r.Error.Data)
 		}
+		steer <- status
 		return
 	}
 	if r.Error != nil {
-		s.finish(emit, harness.TurnEnded{Reason: harness.Failed, Error: method + ": " + r.Error.Message})
+		// The server refused a step up to turn/start: the input never got in.
+		s.finish(emit, harness.TurnEnded{Reason: harness.Failed, Error: method + ": " + r.Error.Message, NotSent: true})
 		return
 	}
 	t := s.turn
@@ -233,6 +236,9 @@ func (s *codexSession) response(r codexRPC, emit func(harness.Event)) {
 		s.mu.Lock()
 		s.turnID = res.Turn.ID
 		s.mu.Unlock()
+		if t.ReportAdmission {
+			emit(harness.InputAdmitted{})
+		}
 	}
 }
 

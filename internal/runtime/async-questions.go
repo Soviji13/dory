@@ -313,6 +313,31 @@ func (r *threadRunner) delivered(c *command) result {
 	return result{}
 }
 
+// settleStarted records what became of an answer that started a turn.
+func (r *threadRunner) settleStarted(c *command) result {
+	q, err := r.m.question(c.ctx, r.id, c.req)
+	if err != nil || q.State != questionDispatching || q.QueuedRunID != c.run {
+		return result{err: err}
+	}
+	r.m.setQuestion(c.ctx, &q, c.text, c.code)
+	return result{}
+}
+
+// reconcile applies what the history of a harness says about one of its own
+// questions, without sending anything. It returns the id when Dory knows it.
+func (r *threadRunner) reconcile(c *command) result {
+	known, err := r.m.questionsWhere(c.ctx, `thread_id = ? AND source = 'native' AND source_item_id = ?`, r.id, c.ask.SourceItemID)
+	if err != nil || len(known) == 0 {
+		return result{err: err}
+	}
+	q := known[0]
+	if (q.State == questionOpen || q.State == questionFailed || q.State == questionUncertain) && validAnswers(q.Questions, c.ask.Answers) {
+		q.Answers = c.ask.Answers
+		r.m.setQuestion(c.ctx, &q, questionDelivered, "")
+	}
+	return result{req: q.ID}
+}
+
 // questionOutcome moves the question a queue entry answers.
 func (m *Manager) questionOutcome(thread, id, state, code string) {
 	if id == "" {
@@ -355,15 +380,17 @@ func (m *Manager) recoverQuestions(ctx context.Context) error {
 		return err
 	}
 	for _, q := range qs {
-		var queued, started bool
+		var queued, answered bool
 		if err := m.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM thread_queue WHERE thread_id = ? AND question_id = ?),
-			EXISTS(SELECT 1 FROM thread_messages WHERE id = ?)`, q.ThreadID, q.ID, q.QueuedRunID+":user").Scan(&queued, &started); err != nil {
+			EXISTS(SELECT 1 FROM thread_messages WHERE thread_id = ? AND run_id = ? AND role IN ('assistant', 'reasoning', 'tool', 'plan'))`,
+			q.ThreadID, q.ID, q.ThreadID, q.QueuedRunID).Scan(&queued, &answered); err != nil {
 			return err
 		}
 		switch {
 		case queued:
 			m.setQuestion(ctx, &q, questionQueued, "")
-		case started:
+		// Only something the model wrote proves it got the answer.
+		case answered && q.QueuedRunID != "":
 			m.setQuestion(ctx, &q, questionDelivered, "")
 		default:
 			m.setQuestion(ctx, &q, questionUncertain, "")

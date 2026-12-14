@@ -8,7 +8,7 @@ import { ErrorText } from "../../components/ui";
 import { api } from "../../api/client";
 import { useComposerFiles } from "../composer/composer-files";
 import { AnswerValue } from "./answer-value";
-import { asyncDraftAnswers, asyncState, splitAnswer, type AsyncDraft } from "./ask";
+import { asyncDraftAnswers, asyncEditable, asyncState, splitAnswer, type AsyncDraft } from "./ask";
 
 const stateLabel: Record<string, string> = {
   dispatching: "Enviando",
@@ -17,6 +17,7 @@ const stateLabel: Record<string, string> = {
   failed: "No se pudo enviar",
   uncertain: "Entrega sin confirmar",
   cancelled: "Cancelada",
+  history: "Del historial",
 };
 
 // Drafts outlive the card: changing thread unmounts it.
@@ -36,7 +37,7 @@ export function AsyncQuestionCard({ m, threadId }: { m: Message; threadId: strin
     // A conflict shows the answer that won.
     onSettled: () => qc.invalidateQueries({ queryKey: qk.thread(threadId) }),
   });
-  const editable = open && !!threadId && !reply.isPending && !reply.isSuccess;
+  const editable = !!threadId && asyncEditable(state, reply.isPending, reply.isSuccess);
   const change = (i: number, patch: Partial<AsyncDraft>) => setDraft((current) => {
     const all = questions.map((_, j) => {
       const value = current[j] ?? { picked: [], text: "" };

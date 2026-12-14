@@ -298,13 +298,21 @@ func (a *openCodeAPI) do(ctx context.Context, method, path string, body, out any
 	defer res.Body.Close()
 	if res.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))
-		return fmt.Errorf("%s %s: %s %s", method, path, res.Status, strings.TrimSpace(string(msg)))
+		return &openCodeStatus{res.StatusCode, fmt.Sprintf("%s %s: %s %s", method, path, res.Status, strings.TrimSpace(string(msg)))}
 	}
 	if out != nil {
 		return json.NewDecoder(res.Body).Decode(out)
 	}
 	return nil
 }
+
+// openCodeStatus is an HTTP error answer of opencode serve.
+type openCodeStatus struct {
+	code int
+	text string
+}
+
+func (e *openCodeStatus) Error() string { return e.text }
 
 type openCodeSession struct {
 	api    *openCodeAPI

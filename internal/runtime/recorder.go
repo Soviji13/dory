@@ -40,7 +40,31 @@ func (m *Manager) record(ctx context.Context, turn startedTurn, opened func(harn
 		}
 	}
 	m.emit(bg, ThreadEvent{ThreadID: t.ID, RunID: run, Type: EventTurnStarted, Payload: json.RawMessage(`{}`)})
+	// An answer that started this turn stays in flight until the provider
+	// shows it took it.
+	pending := turn.question
+	settle := func(state, code string) {
+		if pending == "" {
+			return
+		}
+		m.do(t.ID, &command{kind: cmdSettle, ctx: bg, req: pending, run: run, text: state, code: code})
+		pending = ""
+	}
 	for event := range events {
+		switch e := event.(type) {
+		case harness.InputAdmitted, harness.TextDelta, harness.TextDone, harness.ToolStarted, harness.ToolUpdated, harness.ToolDone,
+			harness.PlanUpdated, harness.RequestOpened, harness.AsyncQuestion, harness.StepUsage, harness.StepsUsage:
+			settle(questionDelivered, "")
+		case harness.TurnEnded:
+			switch {
+			case e.Reason == harness.Completed:
+				settle(questionDelivered, "")
+			case e.NotSent:
+				settle(questionFailed, "not_sent")
+			default:
+				settle(questionUncertain, "")
+			}
+		}
 		if ask, ok := event.(harness.AsyncQuestion); ok {
 			// The card takes the place of any text written for the item.
 			m.doneWriting(t.ID, ask.ItemID)
@@ -136,6 +160,8 @@ func (m *Manager) record(ctx context.Context, turn startedTurn, opened func(harn
 		}
 	}
 
+	// The stream ended without saying: the acknowledgement was lost.
+	settle(questionUncertain, "")
 	flush()
 	m.doneWriting(t.ID, "")
 	if err := usage.save(bg, m.db, t.ID, run, t.Provider, time.Now()); err != nil {

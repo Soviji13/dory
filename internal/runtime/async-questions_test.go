@@ -173,3 +173,49 @@ func TestAsyncAnswerAfterTheTurnStartsOne(t *testing.T) {
 		t.Fatalf("state: %s", got)
 	}
 }
+
+// ending is a provider whose second turn ends as told, before any output.
+type ending struct {
+	holder
+	end harness.TurnEnded
+}
+
+func (e ending) Start(ctx context.Context, t Turn) (Session, error) {
+	if !t.ReportAdmission {
+		return e.holder.Start(ctx, t)
+	}
+	events := make(chan Event, 1)
+	events <- e.end
+	close(events)
+	return adapt(events, func(string, [][]string) error { return ErrNoRequest }), nil
+}
+
+func TestStartingATurnIsNotDelivery(t *testing.T) {
+	for want, end := range map[string]harness.TurnEnded{
+		questionFailed:    {Reason: harness.Failed, NotSent: true},
+		questionUncertain: {Reason: harness.Failed},
+	} {
+		ctx := context.Background()
+		h := holder{release: make(chan struct{}, 1)}
+		m, store := manager(t, 0)
+		m.registry.Register(ending{h, end})
+		th, _ := registerTestThread(ctx, m, data.Thread{Provider: "holder"})
+		if err := m.Send(ctx, th.ID, "empieza"); err != nil {
+			t.Fatal(err)
+		}
+		wait(t, store, th.ID, "working")
+		id, err := m.AskAsync(ctx, th.ID, []Question{{Question: "¿Cuál?"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.release <- struct{}{}
+		wait(t, store, th.ID, "idle")
+		if err := m.Answer(ctx, th.ID, id, [][]string{{"A"}}); err != nil {
+			t.Fatal(err)
+		}
+		wait(t, store, th.ID, "error")
+		if got := state(t, m, th.ID, id); got != want {
+			t.Errorf("state %s, want %s", got, want)
+		}
+	}
+}

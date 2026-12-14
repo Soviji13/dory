@@ -15,6 +15,12 @@ type AsyncQuestion struct {
 
 func (AsyncQuestion) isEvent() {}
 
+// InputAdmitted says the provider took the input of the turn. An adapter only
+// needs it when nothing else it emits proves it soon enough.
+type InputAdmitted struct{}
+
+func (InputAdmitted) isEvent() {}
+
 // AsyncAnswer is the answer to an asynchronous question, sent into the turn
 // that asked it.
 type AsyncAnswer struct {
