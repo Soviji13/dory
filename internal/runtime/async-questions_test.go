@@ -264,3 +264,55 @@ func TestAnswerStaysQueuedWhenItCannotLeaveTheQueue(t *testing.T) {
 		})
 	}
 }
+
+func TestCancelledAnswerIsNeverSent(t *testing.T) {
+	ctx := context.Background()
+	h := holder{release: make(chan struct{}, 1)}
+	m, store, thread, id := startHolder(t, h)
+	if err := m.Answer(ctx, thread, id, [][]string{{"1440p"}}); err != nil {
+		t.Fatal(err)
+	}
+	run := m.Queue(thread)[0].RunID
+	restart := func() {
+		m.runnersMu.Lock()
+		delete(m.runners, thread)
+		m.runnersMu.Unlock()
+		if err := m.recoverQuestions(ctx); err != nil {
+			t.Fatal(err)
+		}
+		m.loadQueues(ctx)
+	}
+	exec := func(query string, args ...any) {
+		if _, err := m.db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TRIGGER block_queue BEFORE DELETE ON thread_queue BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	if err := m.CancelQueued(ctx, thread, run); err == nil {
+		t.Fatal("cancel was confirmed")
+	}
+	if err := m.Interrupt(ctx, thread); err == nil {
+		t.Fatal("interrupt confirmed the cancellation")
+	}
+	wait(t, store, thread, "idle")
+	if state(t, m, thread, id) != questionQueued || len(m.Queue(thread)) != 1 || m.Running(thread) {
+		t.Fatalf("state %s, queue %+v", state(t, m, thread, id), m.Queue(thread))
+	}
+	restart()
+	if state(t, m, thread, id) != questionQueued || len(m.Queue(thread)) != 1 {
+		t.Fatalf("after restart: %s", state(t, m, thread, id))
+	}
+	exec(`DROP TRIGGER block_queue`)
+	if err := m.CancelQueued(ctx, thread, run); err != nil {
+		t.Fatal(err)
+	}
+	// A row left behind by an older half-done cancellation.
+	exec(`INSERT INTO thread_queue(thread_id, run_id, position, text, files, sender_thread_id, created_at, question_id) VALUES (?, ?, 0, 'x', 'null', '', '', ?)`, thread, run, id)
+	restart()
+	if len(m.Queue(thread)) != 0 || state(t, m, thread, id) != questionCancelled {
+		t.Fatalf("stale entry came back: %+v", m.Queue(thread))
+	}
+	if err := m.SteerQueued(ctx, thread, run); err == nil || m.Running(thread) {
+		t.Fatal("a cancelled answer was sent")
+	}
+}

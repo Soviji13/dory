@@ -78,16 +78,19 @@ export function asyncDraftAnswers(questions: Question[], draft: AsyncDraft[]): s
   return questions.length && !draft.some((d) => d?.uploading) && answers.every((a) => a.length) ? answers : undefined;
 }
 
-const attachmentFooter = "Ficheros adjuntos (léelos desde su ruta):\n";
+const attachmentFooter = "\n\nFicheros adjuntos (léelos desde su ruta):\n";
 
 // splitAnswer separates what the user wrote from the files listed after it.
+// Only a complete footer at the end counts: anything else is the user's text.
 export function splitAnswer(answer: string): { text: string; files: { id: string; name: string }[] } {
   const at = answer.lastIndexOf(attachmentFooter);
   if (at < 0) return { text: answer, files: [] };
-  const files = answer.slice(at + attachmentFooter.length).split("\n").flatMap((line) => {
+  const lines = answer.slice(at + attachmentFooter.length).split("\n");
+  const files = lines.flatMap((line) => {
     const m = /^- .*[\\/](run-[a-z0-9]+-[0-9]+)-[^\\/]* \((.*)\)$/.exec(line);
     return m ? [{ id: m[1], name: m[2] }] : [];
   });
+  if (files.length !== lines.length) return { text: answer, files: [] };
   const text = answer.slice(0, at).trim();
   return { text: text === "(ver adjuntos)" ? "" : text, files };
 }

@@ -361,13 +361,18 @@ func (r *threadRunner) dropRewound(c *command) result {
 	if err != nil {
 		return result{err: err}
 	}
-	for _, q := range gone {
-		q.State = questionCancelled
-		if err := updateQuestion(c.ctx, r.m.db, &q); err != nil {
-			return result{err: err}
-		}
-		r.queue = slices.DeleteFunc(r.queue, func(x Queued) bool { return x.Question == q.ID })
+	if len(gone) == 0 {
+		return result{}
 	}
+	var ids []string
+	for _, q := range gone {
+		ids = append(ids, q.ID)
+	}
+	rest := slices.DeleteFunc(slices.Clone(r.queue), func(x Queued) bool { return slices.Contains(ids, x.Question) })
+	if err := r.cancelAnswers(rest, ids...); err != nil {
+		return result{err: err}
+	}
+	r.queue = rest
 	r.persist()
 	return result{}
 }

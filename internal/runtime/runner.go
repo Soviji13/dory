@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"github.com/migueel15/dory/internal/mesh/peerapi"
 	"log"
 	"slices"
@@ -378,7 +379,10 @@ func (r *threadRunner) persist() {
 }
 
 func (m *Manager) loadQueue(id string) []Queued {
-	rows, err := m.db.Query(`SELECT run_id, text, files, sender_thread_id, question_id FROM thread_queue WHERE thread_id = ? ORDER BY position`, id)
+	// An answer only counts while its question still waits for this entry.
+	rows, err := m.db.Query(`SELECT run_id, text, files, sender_thread_id, question_id FROM thread_queue e WHERE thread_id = ?
+		AND (question_id = '' OR EXISTS(SELECT 1 FROM thread_questions q WHERE q.id = e.question_id AND q.thread_id = e.thread_id AND q.state = ? AND q.queued_run_id = e.run_id))
+		ORDER BY position`, id, questionQueued)
 	if err != nil {
 		log.Printf("runtime: load queue of %s: %v", id, err)
 		return nil
@@ -458,9 +462,14 @@ func (r *threadRunner) cancelQueued(c *command) result {
 		return result{err: errNotQueue}
 	}
 	question := r.queue[i].Question
-	r.queue = slices.Delete(r.queue, i, i+1)
+	rest := slices.Delete(slices.Clone(r.queue), i, i+1)
+	if question != "" {
+		if err := r.cancelAnswers(rest, question); err != nil {
+			return result{err: err}
+		}
+	}
+	r.queue = rest
 	r.persist()
-	r.m.questionOutcome(r.id, question, questionCancelled, "")
 	return result{}
 }
 
@@ -506,9 +515,46 @@ func (r *threadRunner) steerIdle(c *command) result {
 	}
 	next, ok := r.take(c.run)
 	if !ok {
+		if r.index(c.run) < 0 {
+			return result{err: errNotQueue}
+		}
 		return result{err: apperr.New(apperr.Unavailable, "the queued message could not be saved")}
 	}
 	return r.begin(c.ctx, next, true)
+}
+
+// cancelAnswers stores the queue without some answers and cancels their
+// questions in one write: a failure leaves both as they were.
+func (r *threadRunner) cancelAnswers(rest []Queued, ids ...string) error {
+	ctx := context.Background()
+	var cancelled []asyncQuestion
+	for _, id := range ids {
+		q, err := r.m.question(ctx, r.id, id)
+		if errors.Is(err, ErrRequestNotPending) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		q.State, q.ErrorCode = questionCancelled, ""
+		cancelled = append(cancelled, q)
+	}
+	err := r.m.saveQueue(r.id, rest, func(tx *sql.Tx) error {
+		for i := range cancelled {
+			if err := updateQuestion(ctx, tx, &cancelled[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("runtime: cancel answers of %s: %v", r.id, err)
+		return apperr.New(apperr.Unavailable, "the answer could not be cancelled")
+	}
+	for _, q := range cancelled {
+		r.m.save(ctx, q.card())
+	}
+	return nil
 }
 
 // take removes the message about to run. An answer leaves the queue and is
@@ -524,6 +570,12 @@ func (r *threadRunner) take(run string) (Queued, bool) {
 	if next.Question != "" {
 		ctx := context.Background()
 		q, err := r.m.question(ctx, r.id, next.Question)
+		if errors.Is(err, ErrRequestNotPending) || err == nil && (q.State != questionQueued || q.QueuedRunID != next.RunID) {
+			// A leftover entry: its question no longer waits for it.
+			r.queue = rest
+			r.persist()
+			return Queued{}, false
+		}
 		if err == nil {
 			q.State, q.QueuedRunID, q.ErrorCode = questionDispatching, next.RunID, ""
 			err = r.m.saveQueue(r.id, rest, func(tx *sql.Tx) error { return updateQuestion(ctx, tx, &q) })
@@ -549,15 +601,29 @@ func (r *threadRunner) stop() {
 
 func (r *threadRunner) interrupt(c *command) result {
 	r.interrupts++
+	r.steering = false
+	var answers []Queued
+	var ids []string
 	for _, q := range r.queue {
-		r.m.questionOutcome(r.id, q.Question, questionCancelled, "")
+		if q.Question != "" {
+			answers, ids = append(answers, q), append(ids, q.Question)
+		}
+	}
+	// The turn stops whatever happens to the answers: those that could not be
+	// cancelled stay queued, and a stopped turn does not send them.
+	var err error
+	if len(ids) > 0 {
+		err = r.cancelAnswers(nil, ids...)
 	}
 	r.queue = nil
+	if err != nil {
+		r.queue = answers
+	}
 	r.persist()
 	if r.state.busy() {
 		r.stop()
 	}
-	return result{}
+	return result{err: err}
 }
 
 // ---- turns
@@ -659,9 +725,12 @@ func (r *threadRunner) turnEnded(c *command) result {
 	steered := r.steering
 	r.steering = false
 	var next *Queued
-	if len(r.queue) > 0 && (!out.interrupted || steered) {
+	for next == nil && len(r.queue) > 0 && (!out.interrupted || steered) {
+		waiting := len(r.queue)
 		if q, ok := r.take(r.queue[0].RunID); ok {
 			next = &q
+		} else if len(r.queue) == waiting {
+			break // it could not be saved
 		}
 	}
 	var configured error

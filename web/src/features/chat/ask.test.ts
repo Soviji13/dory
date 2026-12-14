@@ -111,3 +111,15 @@ test("a stored answer is rebuilt into what a retry sends", () => {
     assert.deepEqual((draft.files ?? []).map((f) => f.id), c.files, c.q.question);
   }
 });
+
+test("text that only looks like an attachment footer is kept whole", () => {
+  const head = "mira esto\n\nFicheros adjuntos (léelos desde su ruta):\n";
+  const line = "- /data/attachments/t1/run-abc-1-a.png (a.png)";
+  for (const answer of [head, head + "ninguno", head + line + "\ny sigo escribiendo", "Ficheros adjuntos (léelos desde su ruta):\n" + line]) {
+    const q = { question: "libre", answer: [answer] };
+    assert.deepEqual(splitAnswer(answer), { text: answer, files: [] });
+    assert.deepEqual(asyncDraftAnswers([q], [draftFromAnswer(q)]), [[answer.trim()]]);
+  }
+  const real = head + "nada\n\nFicheros adjuntos (léelos desde su ruta):\n" + line;
+  assert.equal(splitAnswer(real).text, (head + "nada").trim());
+});
