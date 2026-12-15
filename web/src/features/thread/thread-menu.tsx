@@ -219,7 +219,7 @@ export function useThreadMenu(
         : [
             ...(o.onRename ? [{ label: "Renombrar", run: rename }] : []),
             { label: t.pinned_at ? "Desfijar" : "Fijar", run: () => act.mutate({ action: t.pinned_at ? "unpin" : "pin" }) },
-            { label: deletesWorktree ? "Archivar (borra su worktree)" : "Archivar", run: archive },
+            { label: "Archivar", run: archive },
             ...(showSubagents ? [{ label: "Archivar subagentes", run: flow.archiveSubagents }] : []),
             ...(projectAction ? [projectAction] : []),
             { label: "Eliminar", run: () => void remove(), danger: true, separated: true },
