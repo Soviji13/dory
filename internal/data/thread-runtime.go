@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/migueel15/dory/internal/oplog"
@@ -62,13 +63,15 @@ func (s *Store) PatchThread(ctx context.Context, id string, fields Fields) (Thre
 }
 
 // PurgeThreads permanently deletes threads across all nodes (bypassing the
-// trash list, since archived threads are not in trashKinds) and removes their
-// local runtime/message rows first so foreign keys to threads(id) are satisfied.
+// trash list, since archived threads are not in trashKinds). Applying the purge
+// removes the local rows of each thread on every node; the threads derived from
+// them are unlinked with replicated writes, which outlive the deletion marks.
 func (s *Store) PurgeThreads(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
 	var targets []oplog.Target
+	var derived []string
 	for _, id := range ids {
 		for _, q := range []struct{ entity, sql string }{
 			{"thread_pull", `SELECT thread_id || '/' || repository_id || '/' || number FROM thread_pulls WHERE thread_id = ?1`},
@@ -83,12 +86,22 @@ func (s *Store) PurgeThreads(ctx context.Context, ids []string) error {
 			}
 		}
 		targets = append(targets, oplog.Target{Entity: "thread", ID: id})
-	}
-	for _, id := range ids {
-		for _, table := range []string{"thread_messages", "thread_runtime", "thread_events", "thread_delegations", "thread_questions"} {
-			_, _ = s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE thread_id = ?`, id)
+		children, err := s.ids(ctx, `SELECT id FROM threads WHERE origin_id = ?1`, id)
+		if err != nil {
+			return err
 		}
-		_, _ = s.db.ExecContext(ctx, `UPDATE threads SET origin_id = NULL WHERE origin_id = ?`, id)
+		for _, child := range children {
+			if !slices.Contains(ids, child) {
+				derived = append(derived, child)
+			}
+		}
 	}
-	return s.log.Purge(ctx, oplog.PurgeManual, s.now().UTC().Format(time.RFC3339Nano), targets)
+	return s.log.Tx(ctx, func(tx *oplog.Tx) error {
+		for _, id := range derived {
+			if _, err := tx.Write("thread", id, map[string]any{"origin_id": nil}); err != nil {
+				return err
+			}
+		}
+		return tx.Purge(oplog.PurgeManual, s.now().UTC().Format(time.RFC3339Nano), targets)
+	})
 }

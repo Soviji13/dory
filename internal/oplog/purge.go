@@ -46,6 +46,9 @@ var references = []reference{
 	{"task", "repository_id", "repository", false},
 	{"thread", "project_id", "project", false},
 	{"thread", "task_id", "task", false},
+	{"thread", "parent_id", "thread", false},
+	{"thread", "origin_id", "thread", false},
+	{"thread_pull", "thread_id", "thread", true},
 	{"repository", "project_id", "project", true},
 	{"project_location", "project_id", "project", true},
 	{"repository_location", "repository_id", "repository", true},
@@ -62,19 +65,22 @@ func purgeID(t Target) string {
 
 // Purge writes a deletion mark for every target and applies them.
 func (l *Log) Purge(ctx context.Context, reason, at string, targets []Target) error {
-	return l.Tx(ctx, func(tx *Tx) error {
-		for _, t := range targets {
-			if _, ok := schema.Lookup(t.Entity); !ok || t.Entity == purgeEntity || t.ID == "" {
-				return fmt.Errorf("oplog: cannot purge %s %q", t.Entity, t.ID)
-			}
-			if _, err := tx.Write(purgeEntity, purgeID(t), map[string]any{
-				"entity": t.Entity, "target_id": t.ID, "reason": reason, "created_at": at, "updated_at": at,
-			}); err != nil {
-				return err
-			}
+	return l.Tx(ctx, func(tx *Tx) error { return tx.Purge(reason, at, targets) })
+}
+
+// Purge is Log.Purge as part of a larger transaction.
+func (tx *Tx) Purge(reason, at string, targets []Target) error {
+	for _, t := range targets {
+		if _, ok := schema.Lookup(t.Entity); !ok || t.Entity == purgeEntity || t.ID == "" {
+			return fmt.Errorf("oplog: cannot purge %s %q", t.Entity, t.ID)
 		}
-		return nil
-	})
+		if _, err := tx.Write(purgeEntity, purgeID(t), map[string]any{
+			"entity": t.Entity, "target_id": t.ID, "reason": reason, "created_at": at, "updated_at": at,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (l *Log) notifyPurged(targets []Target) {
@@ -220,6 +226,11 @@ func deleteRow(ctx context.Context, tx *sql.Tx, entity, id string) error {
 			return err
 		}
 	}
+	if entity == "thread" {
+		if err := detachThread(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	res, err := tx.ExecContext(ctx, "DELETE FROM "+t.Table+" WHERE "+strings.Join(t.Key, " = ? AND ")+" = ?", args...)
 	if err != nil {
 		return err
@@ -252,6 +263,30 @@ func deleteRow(ctx context.Context, tx *sql.Tx, entity, id string) error {
 			if err := materialize(ctx, tx, ref.entity, childID); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// detachThread removes what this node keeps about a thread, and the links to
+// it, before its row goes: foreign keys are checked at once, and marks of one
+// batch apply in any order.
+func detachThread(ctx context.Context, tx *sql.Tx, id string) error {
+	for _, q := range []string{
+		`DELETE FROM thread_messages WHERE thread_id = ?1`,
+		`DELETE FROM thread_runtime WHERE thread_id = ?1`,
+		`DELETE FROM thread_events WHERE thread_id = ?1`,
+		`DELETE FROM thread_questions WHERE thread_id = ?1`,
+		`DELETE FROM thread_queue WHERE thread_id = ?1`,
+		`DELETE FROM thread_requests WHERE thread_id = ?1`,
+		`DELETE FROM thread_browser_tabs WHERE thread_id = ?1`,
+		`DELETE FROM thread_delegations WHERE parent_thread_id = ?1 OR child_thread_id = ?1`,
+		`DELETE FROM thread_pulls WHERE thread_id = ?1`,
+		`UPDATE threads SET parent_id = NULL WHERE parent_id = ?1`,
+		`UPDATE threads SET origin_id = NULL WHERE origin_id = ?1`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return fmt.Errorf("oplog: detach thread %s: %w", id, err)
 		}
 	}
 	return nil

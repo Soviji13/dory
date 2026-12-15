@@ -149,3 +149,44 @@ func TestStoredMarksApplyAfterUpgrade(t *testing.T) {
 	}
 	assertGone(t, db)
 }
+
+func TestReceivedPurgeOfAThreadWithLocalRows(t *testing.T) {
+	_, l := node(t)
+	peerDB, peer := node(t)
+	thread := func(id string, extra map[string]any) {
+		fields := map[string]any{"node_id": peer.Node(), "provider": "codex", "created_at": stamp0, "updated_at": stamp0}
+		for k, v := range extra {
+			fields[k] = v
+		}
+		write(t, l, "thread", id, fields)
+	}
+	thread("th1", nil)
+	thread("sub", map[string]any{"parent_id": "th1"})
+	thread("derived", map[string]any{"origin_id": "th1"})
+	sync(t, l, peer)
+	// The node that ran the thread holds rows the purging node never sees.
+	for _, q := range []string{
+		`INSERT INTO thread_runtime(thread_id) VALUES ('th1')`,
+		`INSERT INTO thread_messages(id, thread_id, role, created_at, updated_at) VALUES ('m1', 'th1', 'user', '', '')`,
+		`INSERT INTO thread_delegations(id, parent_thread_id, child_thread_id, child_node_id, created_at, updated_at) VALUES ('d1', 'th1', 'sub', '', '', '')`,
+	} {
+		if _, err := peerDB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := l.Purge(t.Context(), PurgeManual, stamp0, []Target{{"thread", "th1"}}); err != nil {
+		t.Fatal(err)
+	}
+	sync(t, l, peer)
+	for _, q := range []string{
+		`SELECT COUNT(*) FROM threads WHERE id = 'th1' OR parent_id = 'th1' OR origin_id = 'th1'`,
+		`SELECT COUNT(*) FROM thread_runtime`, `SELECT COUNT(*) FROM thread_messages`, `SELECT COUNT(*) FROM thread_delegations`,
+	} {
+		if n := count(t, peerDB, q); n != 0 {
+			t.Fatalf("%s = %d", q, n)
+		}
+	}
+	if n := count(t, peerDB, `SELECT COUNT(*) FROM threads`); n != 2 {
+		t.Fatalf("surviving threads = %d", n)
+	}
+}
