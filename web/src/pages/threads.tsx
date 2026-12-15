@@ -425,9 +425,11 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
     {/* Project, then the state: a pending action replaces the time. */}
     <span className={`flex h-5 min-w-0 items-center gap-2 text-[0.6875rem] ${hasDraft ? "pr-6 text-amber-900/75 dark:text-amber-200/80" : "text-slate-500 dark:text-muted"}`}>
       {chat ? <ChatCircle className="-mr-1 size-[1.125rem] shrink-0" /> : <ProjectIcon project={project} className="-mr-1 size-[1.125rem]" />}
-      <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">{chat ? "Chat" : project?.name ?? "Sin proyecto"}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className="truncate text-[0.8125rem] font-medium">{chat ? "Chat" : project?.name ?? "Sin proyecto"}</span>
+        {t.pinned_at && <PushPin weight="fill" className={`size-3 shrink-0 ${hasDraft ? "text-amber-700/70 dark:text-amber-300/70" : "text-slate-400"}`} aria-label="Fijado" />}
+      </span>
       {hasDraft && <span className="shrink-0 font-medium text-amber-800 dark:text-amber-300">Borrador</span>}
-      {t.pinned_at && <PushPin weight="fill" className={`size-3 shrink-0 ${hasDraft ? "text-amber-700/70 dark:text-amber-300/70" : "text-slate-400"}`} aria-label="Fijado" />}
       <span className={hasDraft ? "shrink-0" : "shrink-0 group-hover/row:invisible group-focus-within/row:invisible"}>
         <RowState t={t} state={state} unread={unread} offline={offline} />
       </span>
