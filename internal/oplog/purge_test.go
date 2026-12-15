@@ -186,6 +186,9 @@ func TestReceivedPurgeOfAThreadWithLocalRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The unlink can arrive in an earlier batch than the mark.
+	write(t, l, "thread", "derived", map[string]any{"origin_id": nil})
+	sync(t, l, peer)
 	if err := l.Purge(t.Context(), PurgeManual, stamp0, []Target{{"thread_pull", pull}, {"thread", "th1"}}); err != nil {
 		t.Fatal(err)
 	}

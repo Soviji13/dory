@@ -346,6 +346,11 @@ func TestPurgeThreadsReplicatesTheUnlinkOfDerivedThreads(t *testing.T) {
 		{derived.ID, "origin_id"},
 		{sub.ID, "parent_id"},
 	} {
+		var stale int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM ops WHERE entity = 'thread' AND entity_id = ?
+			AND json_extract(fields, '$.`+link.column+`') = ?`, link.id, origin.ID).Scan(&stale); err != nil || stale != 0 {
+			t.Fatalf("%s stale operations: %d %v", link.column, stale, err)
+		}
 		var unlinked bool
 		if err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM ops WHERE entity = 'thread' AND entity_id = ?
 			AND json_type(fields, '$.`+link.column+`') = 'null')`, link.id).Scan(&unlinked); err != nil || !unlinked {

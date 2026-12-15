@@ -150,7 +150,27 @@ func enforce(ctx context.Context, tx *sql.Tx, id string) (Target, error) {
 	if err != nil {
 		return t, err
 	}
-	return t, erase(ctx, tx, t, mark)
+	if err := erase(ctx, tx, t, mark); err != nil || t.Entity != "thread" {
+		return t, err
+	}
+	var recreated bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM threads WHERE id = ?)`, t.ID).Scan(&recreated); err != nil || recreated {
+		return t, err
+	}
+	// A replicated unlink may already have won before the mark arrived.
+	// In that case materialize sees null, but older history still points here.
+	for _, column := range []string{"parent_id", "origin_id"} {
+		path := "$." + column
+		if _, err := tx.ExecContext(ctx, `UPDATE ops SET fields = json_set(fields, ?1, NULL)
+			WHERE entity = 'thread' AND json_extract(fields, ?1) = ?2`, path, t.ID); err != nil {
+			return t, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE row_snapshots SET columns = json_set(columns, ?1, NULL)
+			WHERE entity = 'thread' AND json_extract(columns, ?1) = ?2`, path+".v", t.ID); err != nil {
+			return t, err
+		}
+	}
+	return t, nil
 }
 
 // purgeClock returns the clock of the mark of a row, or "" without one.
@@ -339,8 +359,8 @@ func clearPurgedRefs(ctx context.Context, tx *sql.Tx, entity, id string, cleared
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE row_snapshots SET columns = json_set(columns, ?1, json('null'))
-			WHERE entity = ?2 AND entity_id = ?3 AND json_type(columns, ?1) IS NOT NULL`,
-			path+".v", entity, id); err != nil {
+			WHERE entity = ?2 AND entity_id = ?3 AND json_extract(columns, ?1) = ?4`,
+			path+".v", entity, id, ref.target); err != nil {
 			return err
 		}
 	}
