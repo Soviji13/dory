@@ -70,6 +70,10 @@ export function ThreadRefs({ refs, listVisible }: { refs: GhRef[]; listVisible: 
   </>;
 }
 
+// Align the visible numerals with the 14px glyph, including in the hover card.
+const refLine = "inline-flex h-3.5 shrink-0 items-center gap-0.5 leading-[0.875rem] tabular-nums";
+const numerals = "[text-box:trim-both_cap_alphabetic]";
+
 // RefChip shows the reference and reveals its title on hover.
 export function RefChip({ r, listVisible, pulls = [] }: { r: GhRef; listVisible: boolean; pulls?: GhRef[] }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -97,22 +101,22 @@ export function RefChip({ r, listVisible, pulls = [] }: { r: GhRef; listVisible:
   const title = r.title || (isPull ? detail.data?.pull?.title : detail.data?.issue?.title);
   return (
     <span ref={chip} onPointerEnter={(e) => setAnchor(e.currentTarget)} onPointerLeave={() => setAnchor(null)} aria-label={`${labelKind} ${id} · ${label}${pulls.length > 1 ? ` · ${pulls.length} PRs en total` : ""}`}
-      className={`inline-flex shrink-0 items-center gap-0.5 text-[0.6875rem] tabular-nums ${tone}`}>
-      <Glyph className="size-3.5" />{pulls.length > 1 ? `+${pulls.length - 1}` : id}
+      className={`${refLine} text-[0.6875rem] ${tone}`}>
+      <Glyph className="size-3.5" /><span className={numerals}>{pulls.length > 1 ? `+${pulls.length - 1}` : id}</span>
       {anchor && (
         <HoverCard key={title ?? ""} anchor={anchor}>
           {/* One line inside the tooltip bubble: state icon, number and title. */}
-          <div className="flex max-w-80 items-center gap-2">
+          <div className="flex max-w-80 items-center justify-center gap-2 leading-[0.875rem]">
             <Glyph className={`size-3.5 shrink-0 ${tone}`} />
-            <span className="shrink-0 font-semibold tabular-nums">{id}</span>
+            <span className={`shrink-0 font-semibold tabular-nums ${numerals}`}>{id}</span>
             {title && <span className="min-w-0 truncate">{title}</span>}
           </div>
           {pulls.length > 1 && (
-            <div className="mt-1.5 flex max-w-80 flex-wrap gap-x-2 gap-y-1">
+            <div className="mt-1.5 flex max-w-80 flex-wrap items-center justify-center gap-x-2 gap-y-1">
               {pulls.slice(0, -1).reverse().map(p => {
                 const { icon: Icon, tone } = look(p);
-                return <span key={`${p.repo}-${p.number}`} className={`inline-flex items-center gap-0.5 tabular-nums ${tone}`}>
-                  <Icon className="size-3.5" />{p.number}
+                return <span key={`${p.repo}-${p.number}`} className={`${refLine} ${tone}`}>
+                  <Icon className="size-3.5" /><span className={numerals}>{p.number}</span>
                 </span>;
               })}
             </div>
