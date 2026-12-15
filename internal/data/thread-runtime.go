@@ -63,14 +63,13 @@ func (s *Store) PatchThread(ctx context.Context, id string, fields Fields) (Thre
 
 // PurgeThreads permanently deletes threads across all nodes (bypassing the
 // trash list, since archived threads are not in trashKinds) and removes their
-// local runtime/message rows.
+// local runtime/message rows first so foreign keys to threads(id) are satisfied.
 func (s *Store) PurgeThreads(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	targets := make([]oplog.Target, 0, len(ids))
+	var targets []oplog.Target
 	for _, id := range ids {
-		targets = append(targets, oplog.Target{Entity: "thread", ID: id})
 		for _, q := range []struct{ entity, sql string }{
 			{"thread_pull", `SELECT thread_id || '/' || repository_id || '/' || number FROM thread_pulls WHERE thread_id = ?1`},
 			{"artifact_link", `SELECT artifact_id || '/' || thread_id FROM artifact_links WHERE thread_id = ?1`},
@@ -83,14 +82,13 @@ func (s *Store) PurgeThreads(ctx context.Context, ids []string) error {
 				targets = append(targets, oplog.Target{Entity: q.entity, ID: depID})
 			}
 		}
-	}
-	if err := s.log.Purge(ctx, oplog.PurgeManual, s.now().UTC().Format(time.RFC3339Nano), targets); err != nil {
-		return err
+		targets = append(targets, oplog.Target{Entity: "thread", ID: id})
 	}
 	for _, id := range ids {
-		for _, table := range []string{"thread_runtime", "messages", "thread_events", "thread_delegations", "thread_questions"} {
+		for _, table := range []string{"thread_messages", "thread_runtime", "thread_events", "thread_delegations", "thread_questions"} {
 			_, _ = s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE thread_id = ?`, id)
 		}
+		_, _ = s.db.ExecContext(ctx, `UPDATE threads SET origin_id = NULL WHERE origin_id = ?`, id)
 	}
-	return nil
+	return s.log.Purge(ctx, oplog.PurgeManual, s.now().UTC().Format(time.RFC3339Nano), targets)
 }
