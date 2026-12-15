@@ -17,7 +17,7 @@ import { ErrorText } from "../components/ui";
 import { ProviderIcon } from "../features/composer/launch-picker";
 import { KeptWorktrees } from "../features/settings/kept-worktrees";
 import { useThreadMenu } from "../features/thread/thread-menu";
-import { RefChip,useThreadRefs,type GhRef } from "../features/thread/thread-refs";
+import { ThreadRefs,useThreadRefs,type GhRef } from "../features/thread/thread-refs";
 import { storage,storageKeys } from "../lib/storage";
 import { useSwipeDrawer } from "../lib/swipe";
 import { events,useEmitter } from "../lib/store";
@@ -417,7 +417,7 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
   const unread = t.unread;
   const chat = threadMode(t) === "chat";
   const icons = <>
-    {refs.map((r) => <RefChip key={`${r.kind}-${r.repo}-${r.number}`} r={r} listVisible={listVisible} />)}
+    <ThreadRefs refs={refs} listVisible={listVisible} />
     <span className="flex shrink-0 items-center text-slate-400 dark:text-muted"><EnvIcon {...env} /></span>
     <ProviderIcon driver={t.provider} model={t.model} compact />
   </>;

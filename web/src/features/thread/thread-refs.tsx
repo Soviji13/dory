@@ -45,6 +45,21 @@ export function useThreadRefs() {
   };
 }
 
+export function ThreadRefs({ refs, listVisible }: { refs: GhRef[]; listVisible: boolean }) {
+  const pulls = refs.filter(r => r.kind === "pull");
+  const label = pulls.map(r => `${r.repo}#${r.number} · ${look(r).label}`).join("\n");
+  return <>
+    {pulls.length > 1 && (
+      <span title={label} aria-label={`${pulls.length} pull requests`}
+        className="inline-flex shrink-0 items-center gap-0.5 text-[0.6875rem] tabular-nums text-slate-500 dark:text-muted">
+        <GitPullRequest aria-hidden className="size-3.5" />+{pulls.length}
+      </span>
+    )}
+    {refs.filter(r => r.kind === "issue" || pulls.length === 1).map(r =>
+      <RefChip key={`${r.kind}-${r.repo}-${r.number}`} r={r} listVisible={listVisible} />)}
+  </>;
+}
+
 // RefChip shows the reference and reveals its title on hover.
 export function RefChip({ r, listVisible }: { r: GhRef; listVisible: boolean }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);

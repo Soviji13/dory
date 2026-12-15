@@ -91,9 +91,16 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
   const projects = useProjects();
   const project = t.project_id ? projects.data?.find((p) => p.id === t.project_id) : undefined;
   const card = useCard(t.task_id, { enabled: shown && !!t.task_id, staleTime: 30_000 });
-  const standalone = useBoard("", { enabled: shown && !t.task_id, staleTime: 30_000 }, true);
-  const current = t.task_id ? card.data : standalone.data?.cards.find(c => c.id === t.id);
-  const pulls = [...(current?.pulls ?? []), ...(current?.history ?? [])].filter(p => p.thread_ids?.includes(t.id) && p.repo.includes("/"));
+  // The thread projection keeps link order even for PRs shared with other threads.
+  const board = useBoard("", { enabled: shown && features.git, staleTime: 30_000 }, true);
+  const own = board.data?.cards.find(c => c.id === t.id);
+  const current = card.data;
+  const linked = own?.pulls ?? current?.pulls.filter(p => p.thread_ids?.includes(t.id)) ?? [];
+  const history = current?.history?.filter(p => p.thread_ids?.includes(t.id)) ?? [];
+  const pulls = [...history, ...linked].filter(p => p.repo.includes("/")).reverse();
+  const [expandedThread, setExpandedThread] = useState<string>();
+  const expanded = expandedThread === t.id;
+  useEffect(() => { setExpandedThread(undefined); }, [t.id, shown]);
   const base = useDiffBase(t.id);
   const diff = useThreadDiff(t.id, base, { enabled: shown && t.local && features.git, refetchInterval: shown ? 5000 : false });
   // The environment the thread runs in, which may be a peer of this node.
@@ -276,10 +283,17 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
           </div>
           {features.git && <div>
             <div className={row}><GitBranch weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="min-w-0 flex-1 truncate font-medium">{t.branch || "Sin rama"}</span></div>
-            {pulls.map(pr => <Link key={pr.repo + pr.number} to="/github/$owner/$repo/$kind/$number" params={{ owner: pr.repo.split("/")[0], repo: pr.repo.split("/")[1], kind: "pulls", number: String(pr.number) }} title={pr.title ?? `PR #${pr.number}`}
+            {(expanded ? pulls : pulls.slice(0, 1)).map(pr => <Link key={`${pr.repo}#${pr.number}`} to="/github/$owner/$repo/$kind/$number" params={{ owner: pr.repo.split("/")[0], repo: pr.repo.split("/")[1], kind: "pulls", number: String(pr.number) }} title={pr.title ?? `PR #${pr.number}`}
               className={`${row} w-full hover:bg-slate-50 dark:hover:bg-raised`}><GitPullRequest weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="shrink-0 font-medium">#{pr.number}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-slate-500 dark:text-muted">{pr.title}</span>
               {pr.state && <span className="shrink-0 text-xs text-slate-500 dark:text-muted">{current?.history?.includes(pr) ? "Historial" : ({ open: "abierta", draft: "borrador", merged: "fusionada", closed: "cerrada" } as Record<string,string>)[pr.state] ?? "Sin estado"}</span>}</Link>)}
+            {pulls.length > 1 && (
+              <button type="button" aria-expanded={expanded} onClick={() => setExpandedThread(expanded ? undefined : t.id)}
+                className="flex w-full items-center gap-1.5 py-1.5 pl-10 text-xs text-slate-500 hover:bg-slate-50 dark:text-muted dark:hover:bg-raised">
+                <CaretDown aria-hidden className={`size-3 transition-transform ${expanded ? "rotate-180" : ""}`} />
+                {expanded ? "Mostrar menos" : `Mostrar más (${pulls.length - 1})`}
+              </button>
+            )}
             {t.local && <button type="button" onClick={toggleDiff} aria-pressed={showingDiff} title={showingDiff ? "Cerrar los cambios" : "Ver los cambios al lado"}
               className={`${row} w-full text-left hover:bg-slate-50 dark:hover:bg-raised ${showingDiff ? "bg-slate-50 dark:bg-raised" : ""}`}><GitDiff weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="font-medium">Cambios</span>
               {diff.data?.base && diff.data.base !== "HEAD" && <span className="min-w-0 truncate text-xs text-slate-500 dark:text-muted">contra {diff.data.base}</span>}
