@@ -423,10 +423,10 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
   </>;
   const archived = !!t.archived_at;
   const body = archived ? (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className="flex h-6 min-w-0 items-center gap-2">
       {chat ? <ChatCircle className="size-4 shrink-0 text-slate-500 dark:text-muted" /> : <ProjectIcon project={project} className="size-4 shrink-0" />}
-      <span className="min-w-0 flex-1 truncate text-sm text-slate-600 dark:text-text-secondary">{t.title || "Hilo"}</span>
-      <span className="shrink-0 text-[0.6875rem] tabular-nums text-slate-400 group-hover/row:invisible group-focus-within/row:invisible">
+      <span className="min-w-0 flex-1 truncate text-sm leading-none text-slate-600 dark:text-text-secondary">{t.title || "Hilo"}</span>
+      <span className="shrink-0 text-[0.6875rem] leading-none tabular-nums text-slate-400 group-hover/row:invisible group-focus-within/row:invisible">
         {ago(t.last_activity_at ?? t.created_at)}
       </span>
     </span>
