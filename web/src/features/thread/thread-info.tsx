@@ -1,10 +1,10 @@
 import { ProjectIcon } from "../../components/project-icon";
-import { CaretDown,Check,Copy,Database,GitBranch,GitDiff,GitPullRequest,Globe,Info,X } from "@phosphor-icons/react";
+import { CaretDown,Check,Copy,Database,GitBranch,GitDiff,Globe,Info,X } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { ThreadPull } from "./thread-pull";
 import { useEffect,useRef,useState } from "react";
 import { ApiError,type ThreadService,type ThreadView,type UsageWindow } from "../../api/client";
-import { useCard,useMesh,useNode,useProjects } from "../../api/queries/hooks";
+import { useBoard,useCard,useMesh,useNode,useProjects } from "../../api/queries/hooks";
 import { qk } from "../../api/queries/keys";
 import { useMigrateThread,useStopThreadService,useThreadDiff,useThreadServices } from "../../api/queries/threads";
 import { EnvIcon } from "../../components/env-icon";
@@ -90,9 +90,17 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
   const node = useNode({ staleTime: 60_000 });
   const projects = useProjects();
   const project = t.project_id ? projects.data?.find((p) => p.id === t.project_id) : undefined;
-  // The pull request is the task's: a thread does not keep its own.
   const card = useCard(t.task_id, { enabled: shown && !!t.task_id, staleTime: 30_000 });
-  const pr = card.data?.repo && card.data.pr_number ? { repo: card.data.repo, number: card.data.pr_number, title: card.data.pull?.title, state: card.data.pr_state } : undefined;
+  // The thread projection keeps link order even for PRs shared with other threads.
+  const board = useBoard("", { enabled: shown && features.git, staleTime: 30_000 }, true);
+  const own = board.data?.cards.find(c => c.id === t.id);
+  const current = card.data;
+  const linked = own?.pulls ?? current?.pulls.filter(p => p.thread_ids?.includes(t.id)) ?? [];
+  const history = current?.history?.filter(p => p.thread_ids?.includes(t.id)) ?? [];
+  const pulls = [...history, ...linked].filter(p => p.repo.includes("/")).reverse();
+  const [expandedThread, setExpandedThread] = useState<string>();
+  const expanded = expandedThread === t.id;
+  useEffect(() => { setExpandedThread(undefined); }, [t.id, shown]);
   const base = useDiffBase(t.id);
   const diff = useThreadDiff(t.id, base, { enabled: shown && t.local && features.git, refetchInterval: shown ? 5000 : false });
   // The environment the thread runs in, which may be a peer of this node.
@@ -172,20 +180,20 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
         <Info weight="regular" className="size-4" />
       </button>
       {shown && (
-        <div ref={panel} role="region" aria-label="Información del hilo" className="notif-in absolute right-1 top-11 z-30 w-80 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:divide-border dark:border-border dark:bg-surface">
+        <div ref={panel} role="region" aria-label="Información del hilo" className="notif-in absolute right-1 top-11 z-30 max-h-[calc(100dvh-7rem)] w-80 overflow-y-auto overscroll-contain divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:divide-border dark:border-border dark:bg-surface">
           <div>
             <div className="flex items-center">
               {canSwitchEnv ? (
                 <button type="button" onClick={() => { setEnvMenuOpen((v) => !v); setClonePrompt(null); setBranchPrompt(null); setMigrateNotice(null); migrate.reset(); }}
                   aria-expanded={envMenuOpen} title="Cambiar entorno del hilo"
                   className={`${row} min-w-0 flex-1 text-left hover:bg-slate-50 dark:hover:bg-raised`}>
-                  <span className="shrink-0 text-slate-500"><EnvIcon icon={env?.icon} os={env?.os} name={where} className="size-4" /></span>
+                  <span className="flex shrink-0 items-center text-slate-500"><EnvIcon icon={env?.icon} os={env?.os} name={where} className="size-4" /></span>
                   <span className="min-w-0 flex-1 truncate">{where}</span>
                   <CaretDown weight="bold" className={`size-3 shrink-0 text-slate-400 transition-transform ${envMenuOpen ? "rotate-180" : ""}`} />
                 </button>
               ) : (
                 <div className={`${row} min-w-0 flex-1`}>
-                  <span className="shrink-0 text-slate-500"><EnvIcon icon={env?.icon} os={env?.os} name={where} className="size-4" /></span>
+                  <span className="flex shrink-0 items-center text-slate-500"><EnvIcon icon={env?.icon} os={env?.os} name={where} className="size-4" /></span>
                   <span className="min-w-0 flex-1 truncate">{where}</span>
                 </div>
               )}
@@ -275,10 +283,15 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
           </div>
           {features.git && <div>
             <div className={row}><GitBranch weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="min-w-0 flex-1 truncate font-medium">{t.branch || "Sin rama"}</span></div>
-            {pr && <Link to="/github/$owner/$repo/$kind/$number" params={{ owner: pr.repo.split("/")[0], repo: pr.repo.split("/")[1], kind: "pulls", number: String(pr.number) }} title={pr.title ?? `PR #${pr.number}`}
-              className={`${row} w-full hover:bg-slate-50 dark:hover:bg-raised`}><GitPullRequest weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="shrink-0 font-medium">#{pr.number}</span>
-              <span className="min-w-0 flex-1 truncate text-xs text-slate-500 dark:text-muted">{pr.title}</span>
-              {pr.state && <span className="shrink-0 text-xs text-slate-500 dark:text-muted">{{ open: "abierta", draft: "borrador", merged: "fusionada", closed: "cerrada" }[pr.state]}</span>}</Link>}
+            {(expanded ? pulls : pulls.slice(0, 1)).map(pr =>
+              <ThreadPull key={`${t.id}/${pr.repo}#${pr.number}/${pr.state}`} pr={pr} history={history.includes(pr)} />)}
+            {pulls.length > 1 && (
+              <button type="button" aria-expanded={expanded} onClick={() => setExpandedThread(expanded ? undefined : t.id)}
+                className="flex w-full items-center gap-2.5 px-4 py-1.5 text-sm text-slate-500 hover:text-slate-900 dark:text-muted dark:hover:text-white">
+                <CaretDown weight="regular" aria-hidden className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
+                {expanded ? "Mostrar menos" : `Mostrar ${pulls.length - 1} más`}
+              </button>
+            )}
             {t.local && <button type="button" onClick={toggleDiff} aria-pressed={showingDiff} title={showingDiff ? "Cerrar los cambios" : "Ver los cambios al lado"}
               className={`${row} w-full text-left hover:bg-slate-50 dark:hover:bg-raised ${showingDiff ? "bg-slate-50 dark:bg-raised" : ""}`}><GitDiff weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="font-medium">Cambios</span>
               {diff.data?.base && diff.data.base !== "HEAD" && <span className="min-w-0 truncate text-xs text-slate-500 dark:text-muted">contra {diff.data.base}</span>}

@@ -70,7 +70,7 @@ func validateACP(list []ACPConfig) error {
 }
 
 type TasksConfig struct {
-	// ArchiveThreadsOnFinish archives the threads of a task that becomes done or cancelled.
+	// ArchiveThreadsOnFinish archives idle threads after the last pending PR finishes with at least one merge.
 	ArchiveThreadsOnFinish bool `toml:"archive_threads_on_finish"`
 }
 

@@ -28,6 +28,7 @@ type watchedPull struct {
 	Number    int     `json:"number"`
 	State     string  `json:"state"`
 	Draft     bool    `json:"draft"`
+	ClosedAt  string  `json:"closed_at"`
 	MergedAt  *string `json:"merged_at"`
 	UpdatedAt string  `json:"updated_at"`
 	Head      struct {
@@ -277,7 +278,10 @@ func (c *Client) pollRepoIssues(ctx context.Context, repo string) (bool, time.Du
 // branch comes first in the list, so an older one never overwrites it.
 func storeState(repo string, p watchedPull, state string) {
 	now := time.Now()
-	ref := PullStatus{p.Number, state}
+	ref := PullStatus{Number: p.Number, State: state, FinishedAt: p.ClosedAt}
+	if p.MergedAt != nil {
+		ref.FinishedAt = *p.MergedAt
+	}
 	states.Store(fmt.Sprintf("%s#%d", repo, p.Number), stateEntry{ref, now})
 	if p.Head.Ref == "" {
 		return

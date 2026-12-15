@@ -62,6 +62,9 @@ export type Attachment = {
 };
 
 export type Card = {
+  "archived_threads"?: Thread[];
+  "history"?: CardPull[];
+  "parent_title"?: string;
   "id": string;
   "source": string;
   "external_id": string;
@@ -964,6 +967,7 @@ export type Thread = {
   "read_at": string | null;
   "last_activity_at": string | null;
   "snoozed_until": string | null;
+  "cycle_started_at"?: string | null;
   "settled_at": string | null;
   "created_at": string;
   "updated_at": string;
@@ -1012,6 +1016,7 @@ export type ThreadView = {
   "read_at": string | null;
   "last_activity_at": string | null;
   "snoozed_until": string | null;
+  "cycle_started_at"?: string | null;
   "settled_at": string | null;
   "created_at": string;
   "updated_at": string;

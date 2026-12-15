@@ -16,7 +16,7 @@ Ajustes de limpieza del nodo, en las tablas `[tasks]` y `[threads]`. También se
 
 | Clave | Por defecto | Qué es |
 |---|---|---|
-| `tasks.archive_threads_on_finish` | `false` | Al pasar una tarea a hecha o cancelada (a mano, por MCP, o porque su PR se fusiona o se cierra) se detienen y archivan sus hilos. El archivado por merge o cierre llega con el retraso del refresco de GitHub. Solo afecta a los hilos de este nodo |
+| `tasks.archive_threads_on_finish` | `false` | Archiva un hilo local inactivo cuando todas las PRs de su ciclo han terminado y al menos una se ha fusionado. Espera si hay estados desconocidos, un agente o servicios activos. Un mensaje posterior a la última finalización conserva el hilo |
 | `threads.remove_worktree_on_archive` | `true` | Al archivar un hilo se borra su worktree si está limpio y ningún otro hilo lo usa. Con cambios sin commitear se conserva: la lista de hilos avisa y ofrece **Eliminar worktree**, que lo borra a la fuerza |
 
 En **Ajustes → Tareas e hilos**, «Cerrar los servicios de los hilos al reiniciar Dory» está desactivado por defecto. Si se activa, el nodo termina los procesos marcados de sus hilos al recibir la señal de parada. Al archivar un hilo también se detienen sus procesos marcados. El seguimiento de servicios usa `/proc` en Linux; en los demás sistemas no se muestran servicios. En systemd se necesita un gestor de usuario disponible para iniciar el proveedor en un scope separado.
@@ -34,7 +34,7 @@ En **Ajustes → Worktrees** se configuran los worktrees nuevos de este nodo. Lo
 | `worktrees.branch_mode` | `conventional` | Cómo se nombran las ramas nuevas: `simple`, `conventional` o `custom` |
 | `worktrees.branch_naming` | vacío | Instrucción libre para el modelo cuando `branch_mode` es `custom` |
 | `worktrees.remove_on_archive` | `true` | Al archivar un hilo se borra su worktree si está limpio y ningún otro hilo lo usa |
-| `worktrees.remove_on_merge` | `true` | Al mergear la pull request de la tarea del hilo se borra su worktree si está limpio y ningún otro hilo activo lo usa |
+| `worktrees.remove_on_merge` | `true` | Al finalizar el ciclo de PRs de cada hilo se retira su worktree si está limpio y ningún otro hilo activo lo usa. El mantenimiento se ejecuta al arrancar y cada dos minutos |
 | `worktrees.include_ignored` | `true` | Copia en cada worktree nuevo los archivos ignorados por git que coinciden con `.worktreeinclude` |
 
 Con `worktrees.include_ignored` activado, un `.worktreeinclude` en la raíz del repositorio indica qué archivos ignorados se copian al crear cada worktree, con la misma sintaxis que `.gitignore`:
@@ -117,3 +117,9 @@ En `data_dir`:
 - `worktrees/<hilo>`: un worktree por hilo de implementación.
 
 Al arrancar, Dory importa los archivos JSON de estado de versiones anteriores. Añade el sufijo `.migrated` al archivo tras guardar su contenido. Si la clave ya está en la base, conserva el valor de SQLite y deja el archivo como estaba.
+
+## Kanban y ciclos de trabajo
+
+**Tareas** reúne los hilos y cuenta una sola vez cada PR compartida. En el detalle, **Hilos** permite desplegar sus entregas y **PRs** permite filtrar por repositorio, estado e hilo. **Historial** conserva las referencias anteriores a una restauración y las de hilos archivados. En la cabecera del Kanban, **Hilos** muestra las conversaciones activas, incluidas las que aún no tienen tarea. Cada tarjeta abre su conversación.
+
+Un merge o cierre en Dory programa la evaluación tras 150 ms sin nuevos eventos. GitHub también se sincroniza al iniciar y al detectar cambios. El intervalo habitual de consulta es de 5 o 10 segundos y puede aumentar por límites o errores. Cerrar una tarea, cerrar todas las PRs sin fusionar ninguna o vincular una PR ya finalizada no basta para autoarchivar. Desarchivar inicia un ciclo nuevo sin borrar referencias.

@@ -21,11 +21,7 @@ func (a *Tasks) Create(ctx context.Context, t data.Task) (data.Task, error) {
 			return t, err
 		}
 	}
-	out, err := a.Store.Tasks().Create(ctx, t)
-	if err == nil && (out.Stage == "done" || out.Stage == "cancelled") {
-		a.FinishTask(ctx, out.ID)
-	}
-	return out, err
+	return a.Store.Tasks().Create(ctx, t)
 }
 
 // Patch checks stage transitions and applies them against the version
@@ -131,9 +127,6 @@ func (a *Tasks) Patch(ctx context.Context, id string, expected *string, fields d
 		}
 	}
 	out, err := tasks.PatchIf(ctx, id, current.UpdatedAt, fields)
-	if err == nil && changed && (out.Stage == "done" || out.Stage == "cancelled") {
-		a.FinishTask(ctx, out.ID)
-	}
 	if err == nil && changed && out.Stage == "inbox" {
 		// Back to the inbox, an accepted plan waits to be accepted again.
 		err = a.unacceptPlans(ctx, out.ID)

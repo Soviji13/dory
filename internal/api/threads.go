@@ -544,7 +544,10 @@ func (s *Server) ThreadAction(ctx context.Context, id, action, title, until, tas
 		if len(found) == 0 {
 			return data.Thread{}, data.ErrNotFound
 		}
-		return s.Store.Threads().Patch(ctx, id, map[string]any{"archived_at": nil})
+		if found[0].ArchivedAt == nil {
+			return found[0], nil
+		}
+		return s.Store.Threads().PatchIf(ctx, id, found[0].UpdatedAt, data.Fields{"archived_at": nil, "cycle_started_at": time.Now().UTC().Format(time.RFC3339Nano)})
 	}
 	t, err := s.Store.Threads().Get(ctx, id)
 	if err != nil {

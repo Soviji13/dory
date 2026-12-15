@@ -135,6 +135,7 @@ func (s *Server) board(w http.ResponseWriter, r *http.Request) {
 		viewer, _ = s.GitHub.Viewer(r.Context())
 	}
 	cards, err := s.Tasks.BoardMulti(r.Context(), app.TaskFilter{
+		ByThread:  q.Get("view") == "threads",
 		ProjectID: q.Get("project"),
 		Source:    q.Get("source"),
 		Scope:     q.Get("scope"),

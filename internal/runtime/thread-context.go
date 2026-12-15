@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"github.com/migueel15/dory/internal/data"
+	"github.com/migueel15/dory/internal/domain/cycle"
 	"github.com/migueel15/dory/internal/domain/threadmode"
+	"github.com/migueel15/dory/internal/github"
 )
 
 // threadContext is the short card of a thread that travels with the session
@@ -54,6 +56,29 @@ func (m *Manager) threadContext(ctx context.Context, t data.Thread, dir string) 
 		lines = append(lines, "- No project: call session_start if the work needs one.")
 	}
 	lines = append(lines, m.threadArtifacts(ctx, t.ID)...)
+	if pulls, err := m.store.ThreadPulls().ListByThread(ctx, t.ID); err == nil && len(pulls) > 0 {
+		names := make(map[string]string)
+		var refs []string
+		for _, p := range pulls {
+			if !cycle.Current(t.CycleStartedAt, p.CreatedAt, "") {
+				continue
+			}
+			name, ok := names[p.RepositoryID]
+			if !ok {
+				if r, err := m.store.Repositories().Get(ctx, p.RepositoryID); err == nil {
+					name, _ = github.ParseRemote(r.RemoteURL)
+				}
+				if name == "" {
+					name = p.RepositoryID
+				}
+				names[p.RepositoryID] = name
+			}
+			refs = append(refs, fmt.Sprintf("%s#%d", name, p.Number))
+		}
+		if len(refs) > 0 {
+			lines = append(lines, "- PRs linked in this thread cycle: "+strings.Join(refs, ", ")+".")
+		}
+	}
 	if task == nil {
 		lines = append(lines, "- No task linked. When the work needs one, search for it, then ensure_thread_task.")
 		return strings.Join(lines, "\n")
@@ -63,18 +88,6 @@ func (m *Manager) threadContext(ctx context.Context, t data.Thread, dir string) 
 		line += fmt.Sprintf(", issue #%d", *task.Number)
 	} else if task.IssueNumber != nil {
 		line += fmt.Sprintf(", issue #%d", *task.IssueNumber)
-	}
-	if pulls, err := m.store.ThreadPulls().ListByThread(ctx, t.ID); err == nil && len(pulls) > 0 {
-		nums := make([]string, 0, len(pulls))
-		for _, p := range pulls {
-			nums = append(nums, fmt.Sprintf("#%d", p.Number))
-		}
-		line += ", pull requests " + strings.Join(nums, ", ")
-	} else if task.PRNumber != nil {
-		line += fmt.Sprintf(", pull request #%d", *task.PRNumber)
-	}
-	if task.Branch != "" {
-		line += ", branch " + task.Branch
 	}
 	return strings.Join(append(lines, line+". Read its description and plan with get_task when you need them."), "\n")
 }

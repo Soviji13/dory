@@ -103,14 +103,6 @@ func Evaluate(in CardInput) Result {
 		}
 	}
 
-	// 3. Any working thread always lives in Working (live columns).
-	if workingImpl || workingPlan {
-		if workingPlan && !workingImpl {
-			return Result{Column: Working, Reason: "planning"}
-		}
-		return Result{Column: Working}
-	}
-
 	// 4. Any thread waiting on user input or in error.
 	if waiting {
 		return Result{Column: NeedsYou, Reason: "waiting_thread"}
@@ -147,11 +139,21 @@ func Evaluate(in CardInput) Result {
 					allOpenReady = false
 				}
 			}
+		case "unknown":
+			return Result{Column: NeedsYou, Reason: "unknown_pull"}
 		case "merged":
 			hasMerged = true
 		case "closed":
 			hasClosed = true
 		}
+	}
+
+	// Activity takes priority after requests for intervention.
+	if workingImpl || workingPlan {
+		if workingPlan && !workingImpl {
+			return Result{Column: Working, Reason: "planning"}
+		}
+		return Result{Column: Working}
 	}
 
 	// 6. Draft PR without an active working thread:

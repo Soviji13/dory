@@ -99,11 +99,11 @@ func TestFinishTask(t *testing.T) {
 		if _, err := s.Tasks.Patch(ctx, task.ID, nil, data.Fields{"stage": task.Stage}); err != nil {
 			t.Fatal(err)
 		}
-		// Auto-archiving on finish is disabled (archiving is manual only).
+		// A task stage alone never triggers archival.
 		if got := archived(t, s, th.ID); got {
 			t.Errorf("opción %v: archivado = %v, expected false", on, got)
 		}
-		s.Tasks.FinishTask(ctx, task.ID)
+		s.Tasks.Finish(ctx)
 		if got := archived(t, s, th.ID); got {
 			t.Errorf("opción %v tras repetir: archivado = %v, expected false", on, got)
 		}
@@ -193,5 +193,68 @@ func TestCardsUseThreadState(t *testing.T) {
 		if err != nil || len(cards) != 1 || cards[0].Column != want || cards[0].Threads[0].Status != status {
 			t.Fatalf("%s: cards = %+v: %v", status, cards, err)
 		}
+	}
+}
+
+func TestArchiveOnlyAfterFinalPullAndResetOnRestore(t *testing.T) {
+	ctx := t.Context()
+	s, _ := newFinishServer(t, Settings{ArchiveThreadsOnFinish: true})
+	project, err := s.Store.Projects().Create(ctx, data.Project{Name: "Cycles"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := s.Store.Repositories().Create(ctx, data.Repository{ProjectID: project.ID, RemoteURL: "https://github.com/o/r.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.Store.Tasks().Create(ctx, data.Task{Title: "Multi", RepositoryID: &repo.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	th := addThread(t, s, task, "")
+	other := addThread(t, s, task, "")
+	link := func(id string, number int64) {
+		t.Helper()
+		if _, err := s.Store.ThreadPulls().Link(ctx, id, repo.ID, number, "", "manual"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record := func(n int, state string) {
+		t.Helper()
+		if err := s.Tasks.RecordPullState(ctx, "o/r", n, state); err != nil {
+			t.Fatal(err)
+		}
+		s.Tasks.Finish(ctx)
+	}
+	link(th.ID, 1)
+	link(th.ID, 2)
+	link(other.ID, 2)
+	record(1, "merged")
+	if archived(t, s, th.ID) {
+		t.Fatal("missing state must block archival")
+	}
+	record(2, "draft")
+	if archived(t, s, th.ID) {
+		t.Fatal("draft must block archival")
+	}
+	record(2, "closed")
+	if !archived(t, s, th.ID) || archived(t, s, other.ID) {
+		t.Fatal("each thread needs its own merge")
+	}
+	c, err := s.Tasks.Card(ctx, task.ID)
+	if err != nil || len(c.Pulls) != 2 || len(c.ArchivedThreads) != 1 {
+		t.Fatalf("shared pull or delivery lost: %+v %v", c, err)
+	}
+	if _, err := s.ThreadAction(ctx, th.ID, "unarchive", "", "", "", app.ArchiveOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.Tasks.Finish(ctx)
+	if archived(t, s, th.ID) {
+		t.Fatal("previous cycle archived restored thread")
+	}
+	link(th.ID, 3)
+	record(3, "merged")
+	if !archived(t, s, th.ID) {
+		t.Fatal("new cycle must finish independently")
 	}
 }

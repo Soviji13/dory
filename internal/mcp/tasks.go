@@ -59,7 +59,7 @@ type taskInput struct {
 	Title        string   `json:"title,omitempty"`
 	Description  string   `json:"description,omitempty" jsonschema:"What to change and how to check it"`
 	IssueNumber  int64    `json:"issue_number,omitempty"`
-	PRNumber     int64    `json:"pr_number,omitempty"`
+	PRNumber     int64    `json:"pr_number,omitempty" jsonschema:"Legacy task field. Use link_pull to associate a PR with its thread."`
 	Stage        string   `json:"stage,omitempty" jsonschema:"inbox, ready, validating, done or cancelled. Set validating when implementation is finished and ready for user review (even if the PR is still a draft). done only for a task without an unmerged pull request."`
 	DependsOn    []string `json:"depends_on,omitempty" jsonschema:"Ids of tasks that must finish first"`
 }
@@ -174,7 +174,7 @@ func addTaskTools(ts *toolset, s *Deps) {
 		}
 		return s.Tasks.Comment(ctx, tid, in.Body)
 	})
-	add(ts, "save_task", "Create a task, or change its title, description, issue, pull request or stage (inbox, ready, validating, done, cancelled). Set validating when implementation is complete and ready for review; done only without an unmerged pull request.", func(ctx context.Context, in taskInput) (any, error) {
+	add(ts, "save_task", "Create a task, or change its title, description, issue or stage (inbox, ready, validating, done, cancelled). Set validating when the whole task is complete and ready for review; done only without an unmerged pull request.", func(ctx context.Context, in taskInput) (any, error) {
 		return s.Tasks.Save(ctx, app.SaveInput{ID: in.ID, ProjectID: in.ProjectID, RepositoryID: in.RepositoryID, Title: in.Title, Description: in.Description,
 			IssueNumber: in.IssueNumber, PRNumber: in.PRNumber, Stage: in.Stage, DependsOn: in.DependsOn})
 	})
@@ -192,7 +192,7 @@ func addTaskTools(ts *toolset, s *Deps) {
 		Description string `json:"description,omitempty" jsonschema:"Description for a new task"`
 		TaskID      string `json:"task_id,omitempty" jsonschema:"Link this conversation to this existing task instead of creating one"`
 		IssueNumber int64  `json:"issue_number,omitempty" jsonschema:"GitHub issue number to reuse or attach to the task"`
-		PRNumber    int64  `json:"pr_number,omitempty" jsonschema:"Pull request number to associate with the task"`
+		PRNumber    int64  `json:"pr_number,omitempty" jsonschema:"Legacy task field. Use link_pull to associate a PR with its thread."`
 	}) (any, error) {
 		id, _ := ctx.Value(threadKey{}).(string)
 		if id == "" {

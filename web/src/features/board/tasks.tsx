@@ -34,8 +34,9 @@ export function Tasks() {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { task?: string; launch?: QuickLaunch };
   useGithubWatch();
+  const [threads, setThreads] = useState(false);
   const board = useBoard(project, { // Faster while a pull request has checks running, so CI progress shows up soon.
-    refetchInterval: (q) => (q.state.data?.cards.some((c) => c.pull && ((c.pull.ci_pending ?? 0) > 0 || c.pull.ci === "PENDING")) ? 15_000 : 30_000) });
+    refetchInterval: (q) => (q.state.data?.cards.some((c) => c.pulls.some(p => (p.ci_pending ?? 0) > 0 || p.ci === "PENDING")) ? 15_000 : 30_000) }, threads);
   const [adding, setAdding] = useState(false);
   const [sourceFilter, setSourceFilter] = useState<"all" | "internal" | "github">("all");
   const [drag, setDrag] = useState<string>();
@@ -59,10 +60,10 @@ export function Tasks() {
     return by;
   }, [cards]);
   const open = useCallback((id?: string, launch?: QuickLaunch) => { setPanel(undefined); navigate({ to: "/tasks", search: (id ? { task: id, ...(launch && { launch }) } : {}) as never }); }, [navigate]);
-  const openCard = useCallback((c: Card) => open(c.id), [open]);
+  const openCard = useCallback((c: Card) => threads ? navigate({ to: "/threads/$threadId", params: { threadId: c.id } }) : open(c.id), [threads, navigate, open]);
   const dragCard = useCallback((c: Card) => { setQuick(undefined); setDrag(c.id); }, []);
   const menuCard = useCallback((c: Card, x: number, y: number) => { setQuickError(undefined); setQuick({ c, x, y }); }, []);
-  const cardEl = useCallback((c: Card) => <TaskCard key={c.id} c={c} onOpen={openCard} onDrag={dragCard} onMenu={menuCard} />, [openCard, dragCard, menuCard]);
+  const cardEl = useCallback((c: Card) => <TaskCard byThread={threads} key={c.id} c={c} onOpen={openCard} onDrag={dragCard} onMenu={menuCard} />, [threads, openCard, dragCard, menuCard]);
   useEffect(() => {
     if (!panel) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !search.task) setPanel(undefined); };
@@ -84,13 +85,18 @@ export function Tasks() {
   };
   return (
     <div className="flex flex-col gap-3 sm:h-[calc(100dvh-3rem-2px)]">
-      <div className={`flex shrink-0 items-center gap-2 ${windowCloseInset}`}>
+      <div className={`flex flex-wrap shrink-0 items-center gap-2 ${windowCloseInset}`}>
         <h2 className="font-semibold">Kanban</h2>
+        <div role="group" aria-label="Agrupar por" className="flex rounded-lg border border-slate-200 p-0.5 text-xs dark:border-border">
+          {["Tareas", "Hilos"].map((label, i) => <button key={label} type="button" aria-pressed={threads === !!i}
+            className="rounded-md px-3 py-1 font-medium text-slate-500 hover:bg-slate-100 aria-pressed:bg-slate-900 aria-pressed:text-white dark:text-muted dark:hover:bg-raised dark:aria-pressed:bg-white dark:aria-pressed:text-slate-900"
+            onClick={() => { setThreads(!!i); setExpanded(undefined); setQuick(undefined); setPanel(undefined); setDrag(undefined); }}>{label}</button>)}
+        </div>
         <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5 text-xs dark:border-border dark:bg-surface">
           {(["all", "internal", "github"] as const).map((src) => (
             <button key={src} type="button" onClick={() => setSourceFilter(src)}
               className={`rounded-md px-2 py-1 font-medium ${sourceFilter === src ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "text-slate-600 hover:bg-slate-100 dark:text-muted dark:hover:bg-raised"}`}>
-              {src === "all" ? "Todas" : src === "internal" ? "Internas" : "GitHub"}
+              {src === "all" ? (threads ? "Todos" : "Todas") : src === "internal" ? (threads ? "Internos" : "Internas") : "GitHub"}
             </button>
           ))}
         </div>
@@ -134,7 +140,7 @@ export function Tasks() {
                 {groups[panel].map((c) => (
                   <div key={c.id} className="w-60 shrink-0 [&>div]:cursor-pointer">{cardEl(c)}</div>
                 ))}
-                {!groups[panel].length && <p className="px-2 py-3 text-sm text-slate-500 dark:text-muted">Sin tareas.</p>}
+                {!groups[panel].length && <p className="px-2 py-3 text-sm text-slate-500 dark:text-muted">{threads ? "Sin hilos." : "Sin tareas."}</p>}
               </div>
             </div>
           )}

@@ -22,6 +22,7 @@ func (a *Tasks) StartWorktreeMaintenance(ctx context.Context) {
 		for {
 			a.AutoPull(ctx)
 			a.RemoveMergedWorktrees(ctx)
+			a.Finish(ctx)
 			select {
 			case <-ctx.Done():
 				return
@@ -56,42 +57,19 @@ func (a *Tasks) AutoPull(ctx context.Context) {
 	}
 }
 
-// RemoveMergedWorktrees deletes the clean worktrees of the threads of a task
-// whose pull request was merged, when the node is set to. A worktree with
-// changes, or one another active thread uses, is kept.
+// RemoveMergedWorktrees checks the individual cycle, even for standalone threads.
 func (a *Tasks) RemoveMergedWorktrees(ctx context.Context) {
 	if !a.Threads.Settings.ThreadSettings().RemoveWorktreeOnMerge {
 		return
 	}
-	threads, err := a.Store.Threads().ListAll(ctx, data.Filter{IncludeArchived: true})
+	err := a.visitFinished(ctx, true, func(t data.Thread) error {
+		err := a.Threads.Runtime.Remove(ctx, t.ID, false)
+		if errors.Is(err, workspace.ErrDirtyWorktree) || errors.Is(err, runtime.ErrNotFound) {
+			return nil
+		}
+		return err
+	})
 	if err != nil {
-		return
-	}
-	byTask := map[string][]data.Thread{}
-	var tasks []data.Task
-	for _, th := range threads {
-		if th.TaskID == nil || th.NodeID != a.Node {
-			continue
-		}
-		if _, ok := byTask[*th.TaskID]; !ok {
-			if t, err := a.Store.Tasks().Get(ctx, *th.TaskID); err == nil {
-				tasks = append(tasks, t)
-			}
-		}
-		byTask[*th.TaskID] = append(byTask[*th.TaskID], th)
-	}
-	cards, err := a.Cards(ctx, tasks)
-	if err != nil {
-		return
-	}
-	for _, c := range cards {
-		if c.PRState != "merged" {
-			continue
-		}
-		for _, th := range byTask[c.ID] {
-			if err := a.Threads.Runtime.Remove(ctx, th.ID, false); err != nil && !errors.Is(err, workspace.ErrDirtyWorktree) && !errors.Is(err, runtime.ErrNotFound) {
-				log.Printf("app: remove merged worktree of %s: %v", th.ID, err)
-			}
-		}
+		log.Printf("worktree maintenance: %v", err)
 	}
 }

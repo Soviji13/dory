@@ -12,8 +12,9 @@ import (
 
 // PullStatus is a pull request and its final state: open, draft, merged or closed.
 type PullStatus struct {
-	Number int    `json:"number"`
-	State  string `json:"state"`
+	FinishedAt string `json:"finished_at,omitempty"`
+	Number     int    `json:"number"`
+	State      string `json:"state"`
 }
 
 var states sync.Map // key -> stateEntry
@@ -73,6 +74,7 @@ func (c *Client) fetchPullState(ctx context.Context, key, repo string, number *i
 		Number   int     `json:"number"`
 		State    string  `json:"state"`
 		Draft    bool    `json:"draft"`
+		ClosedAt string  `json:"closed_at"`
 		MergedAt *string `json:"merged_at"`
 	}
 	var pulls []wire
@@ -101,7 +103,10 @@ func (c *Client) fetchPullState(ctx context.Context, key, repo string, number *i
 	if len(pulls) > 0 {
 		// The newest pull request of the branch wins.
 		p := pulls[0]
-		ref = PullStatus{p.Number, finalState(p.State, p.Draft, p.MergedAt != nil)}
+		ref = PullStatus{Number: p.Number, State: finalState(p.State, p.Draft, p.MergedAt != nil), FinishedAt: p.ClosedAt}
+		if p.MergedAt != nil {
+			ref.FinishedAt = *p.MergedAt
+		}
 	}
 	states.Store(key, stateEntry{ref, time.Now()})
 	return ref, nil

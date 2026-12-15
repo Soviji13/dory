@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/migueel15/dory/internal/data"
+	"github.com/migueel15/dory/internal/domain/cycle"
 	"github.com/migueel15/dory/internal/github"
 )
 
@@ -37,14 +38,16 @@ func taskPullKey(repo string, t data.Task) (pullKey, bool) {
 }
 
 type cachedPull struct {
-	number int
-	state  string
-	raw    string
-	at     time.Time
+	head     string
+	finished string
+	number   int
+	state    string
+	raw      string
+	at       time.Time
 }
 
 func (a *Tasks) cachedPulls(ctx context.Context) (map[pullKey]cachedPull, error) {
-	rows, err := a.Store.LocalDB().QueryContext(ctx, `SELECT repo, ref, COALESCE(number, 0), state, data, updated_at FROM task_pulls`)
+	rows, err := a.Store.LocalDB().QueryContext(ctx, `SELECT repo, ref, COALESCE(number, 0), state, data, updated_at, finished_at,head_ref FROM task_pulls`)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +57,7 @@ func (a *Tasks) cachedPulls(ctx context.Context) (map[pullKey]cachedPull, error)
 		var k pullKey
 		var p cachedPull
 		var at string
-		if err := rows.Scan(&k.repo, &k.ref, &p.number, &p.state, &p.raw, &at); err != nil {
+		if err := rows.Scan(&k.repo, &k.ref, &p.number, &p.state, &p.raw, &at, &p.finished, &p.head); err != nil {
 			return nil, err
 		}
 		p.at, err = time.Parse(time.RFC3339Nano, at)
@@ -111,7 +114,7 @@ func (a *Tasks) RefreshPulls(ctx context.Context, source TaskPullSource) (change
 		if err != nil {
 			return false, false, err
 		}
-		info := cachedPull{number: p.Number, state: "open", raw: string(raw), at: now}
+		info := cachedPull{head: p.HeadRef, number: p.Number, state: "open", raw: string(raw), at: now}
 		if p.Draft {
 			info.state = "draft"
 		}
@@ -132,7 +135,18 @@ func (a *Tasks) RefreshPulls(ctx context.Context, source TaskPullSource) (change
 	}
 	var targets []pullTarget
 	added := map[pullKey]bool{}
+	threads, err := a.Store.Threads().ListAll(ctx, data.Filter{IncludeArchived: true})
+	if err != nil {
+		return false, false, err
+	}
+	starts := map[string]*string{}
+	for _, th := range threads {
+		starts[th.ID] = th.CycleStartedAt
+	}
 	for _, tp := range threadPulls {
+		if !cycle.Current(starts[tp.ThreadID], tp.CreatedAt, "") {
+			continue
+		}
 		repo := names[tp.RepositoryID]
 		if repo == "" || tp.Number <= 0 {
 			continue
@@ -156,7 +170,7 @@ func (a *Tasks) RefreshPulls(ctx context.Context, source TaskPullSource) (change
 	}
 
 	recordResolved := func(target pullTarget, ref github.PullStatus) {
-		info := cachedPull{number: ref.Number, state: ref.State, raw: "{}", at: now}
+		info := cachedPull{number: ref.Number, state: ref.State, finished: ref.FinishedAt, raw: "{}", at: now}
 		updates[target.key] = info
 		if ref.Number != 0 {
 			numKey := pullNumberKey(target.repo, int64(ref.Number))
@@ -174,7 +188,7 @@ func (a *Tasks) RefreshPulls(ctx context.Context, source TaskPullSource) (change
 				continue
 			}
 			p := existing[target.key]
-			if p.state == "merged" || p.state == "closed" {
+			if p.state == "merged" && p.finished != "" {
 				continue
 			}
 			if ref, ok := cached.CachedPullState(target.repo, target.number, target.branch); ok && ref.Number != 0 {
@@ -198,7 +212,7 @@ func (a *Tasks) RefreshPulls(ctx context.Context, source TaskPullSource) (change
 				continue
 			}
 			p := existing[target.key]
-			if p.state == "merged" || p.state == "closed" {
+			if (p.state == "merged" || p.state == "closed") && p.finished != "" {
 				continue
 			}
 			// An open PR disappearing from the overview loses its known
@@ -240,12 +254,16 @@ func (a *Tasks) RecordPullState(ctx context.Context, repo string, number int, st
 	if err != nil {
 		return err
 	}
+	finished := ""
+	if state == "merged" || state == "closed" {
+		finished = now.Format(time.RFC3339Nano)
+	}
 	updates := map[pullKey]cachedPull{
-		pullNumberKey(repo, int64(number)): {number: number, state: state, raw: "{}", at: now},
+		pullNumberKey(repo, int64(number)): {number: number, state: state, finished: finished, raw: "{}", at: now},
 	}
 	for k, p := range existing {
 		if k.repo == repoKey && p.number == number {
-			updates[k] = cachedPull{number: number, state: state, raw: "{}", at: now}
+			updates[k] = cachedPull{number: number, state: state, finished: finished, raw: "{}", at: now}
 		}
 	}
 	_, err = a.savePulls(ctx, updates, existing)
@@ -261,11 +279,15 @@ func (a *Tasks) savePulls(ctx context.Context, updates, existing map[pullKey]cac
 	changed := false
 	for k, p := range updates {
 		old := existing[k]
+		// A stale overview must never undo a confirmed merge.
+		if old.number == p.number && old.state == "merged" && p.state != "merged" {
+			continue
+		}
 		if old.number != p.number || old.state != p.state || old.raw != p.raw && p.number != 0 {
 			changed = true
 		}
 		// Limit timestamp-only writes to keep the cache fresh on disk.
-		if old.number == p.number && old.state == p.state && old.raw == p.raw && p.at.Sub(old.at) < taskPullTTL/2 {
+		if old.number == p.number && old.state == p.state && old.raw == p.raw && old.finished == p.finished && p.at.Sub(old.at) < taskPullTTL/2 && old.head == p.head {
 			continue
 		}
 		var details github.Pull
@@ -277,13 +299,15 @@ func (a *Tasks) savePulls(ctx context.Context, updates, existing map[pullKey]cac
 			return false, err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO task_pulls
-			(repo, ref, number, state, draft, ci, review_decision, review_requests, data, updated_at)
-			VALUES (?, ?, NULLIF(?, 0), ?, ?, ?, ?, COALESCE(NULLIF(?, 'null'), '[]'), ?, ?)
+			(repo, ref, number, state, draft, ci, review_decision, review_requests, data, updated_at, finished_at, head_ref)
+			VALUES (?, ?, NULLIF(?, 0), ?, ?, ?, ?, COALESCE(NULLIF(?, 'null'), '[]'), ?, ?, ?, ?)
 			ON CONFLICT (repo, ref) DO UPDATE SET number=excluded.number, state=excluded.state,
 			draft=excluded.draft, ci=excluded.ci, review_decision=excluded.review_decision,
-			review_requests=excluded.review_requests, data=excluded.data, updated_at=excluded.updated_at`,
+			review_requests=excluded.review_requests, data=excluded.data, updated_at=excluded.updated_at,
+			finished_at=excluded.finished_at, head_ref=excluded.head_ref
+			WHERE task_pulls.number IS NOT excluded.number OR task_pulls.state != 'merged' OR excluded.state = 'merged'`,
 			k.repo, k.ref, p.number, p.state, p.state == "draft", details.CI, details.ReviewDecision,
-			string(reviews), p.raw, p.at.Format(time.RFC3339Nano))
+			string(reviews), p.raw, p.at.Format(time.RFC3339Nano), p.finished, details.HeadRef)
 		if err != nil {
 			return false, err
 		}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/migueel15/dory/internal/data"
 	"github.com/migueel15/dory/internal/domain/board"
+	"github.com/migueel15/dory/internal/domain/cycle"
 )
 
 // CheckDone accepts a task without any unmerged open/draft pull request,
@@ -21,9 +22,10 @@ func (a *Tasks) CheckDone(ctx context.Context, t data.Task) error {
 	}
 	repo := taskRepo(t, names)
 
+	historical := map[pullKey]bool{}
 	// 1. Check all PRs linked via threads of this task (thread_pulls).
 	if t.ID != "" {
-		threads, err := a.Store.Threads().ListAll(ctx, data.Filter{Fields: map[string]any{"task_id": t.ID}})
+		threads, err := a.Store.Threads().ListAll(ctx, data.Filter{IncludeArchived: true, Fields: map[string]any{"task_id": t.ID}})
 		if err != nil {
 			return err
 		}
@@ -36,6 +38,10 @@ func (a *Tasks) CheckDone(ctx context.Context, t data.Task) error {
 				rName := names[tp.RepositoryID]
 				if rName == "" {
 					rName = repo
+				}
+				if !cycle.Current(th.CycleStartedAt, tp.CreatedAt, "") {
+					historical[pullNumberKey(rName, tp.Number)] = true
+					continue
 				}
 				state := "open"
 				if p, ok := pulls[pullNumberKey(rName, tp.Number)]; ok && p.state != "" {
@@ -58,6 +64,9 @@ func (a *Tasks) CheckDone(ctx context.Context, t data.Task) error {
 			n := int64(p.number)
 			number = &n
 		}
+	}
+	if number != nil && historical[pullNumberKey(repo, *number)] {
+		return nil
 	}
 	if number == nil || state == string(board.Done) || state == "merged" || state == "closed" {
 		return nil
@@ -91,7 +100,7 @@ func (a *Tasks) ClearValidatingForPull(ctx context.Context, repo string, number 
 			if len(repoIDs) > 0 && !repoIDs[tp.RepositoryID] {
 				continue
 			}
-			if th, err := a.Store.Threads().Get(ctx, tp.ThreadID); err == nil && th.TaskID != nil && *th.TaskID != "" {
+			if th, err := a.Store.Threads().Get(ctx, tp.ThreadID); err == nil && th.TaskID != nil && *th.TaskID != "" && cycle.Current(th.CycleStartedAt, tp.CreatedAt, "") {
 				taskIDs[*th.TaskID] = true
 			}
 		}
@@ -115,15 +124,6 @@ func (a *Tasks) ClearValidatingForPull(ctx context.Context, repo string, number 
 		_, _ = a.Store.Tasks().Patch(ctx, t.ID, data.Fields{"stage": next})
 	}
 }
-
-// FinishTask is disabled: thread archiving is manual only.
-func (a *Tasks) FinishTask(ctx context.Context, taskID string) {}
-
-// Finish is disabled: thread archiving is manual only.
-func (a *Tasks) Finish(ctx context.Context) {}
-
-// FinishSoon is disabled: thread archiving is manual only.
-func (a *Tasks) FinishSoon(ctx context.Context) {}
 
 // Cards derives the board state of the given tasks.
 func (a *Tasks) Cards(ctx context.Context, tasks []data.Task) ([]Card, error) {

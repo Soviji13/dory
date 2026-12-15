@@ -1,4 +1,4 @@
-import { type Card } from "../../api/client";
+import { COLUMN_LABELS, type Card } from "../../api/client";
 import { slot } from "./card-status";
 
 // Cards take the height their content needs; the column measures them to know how many fit.
@@ -49,6 +49,7 @@ export function status(c: Card): { text: string; cls: string; busy?: boolean } {
     if (c.column === "ready_to_merge") return { text: approved > 1 ? `${approved}/${approved} aprobadas` : "Lista para merge", cls: "text-emerald-600 dark:text-emerald-400" };
     return { text: slot(c).label, cls: "text-amber-600 dark:text-amber-400" };
   }
+  if (c.pulls?.length) return { text: COLUMN_LABELS[c.column], cls: "text-slate-500 dark:text-muted" };
   if (c.pr_state) return { text: slot(c).label, cls: "text-slate-500 dark:text-muted" };
   if (c.column === "ready") return c.plan_accepted ? { text: "Plan aceptado", cls: "text-emerald-600 dark:text-emerald-400" } : { text: "Lista", cls: "text-slate-500 dark:text-muted" };
   return { text: "Sin empezar", cls: "text-slate-500 dark:text-muted" };
