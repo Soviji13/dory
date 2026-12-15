@@ -287,8 +287,8 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
               <ThreadPull key={`${t.id}/${pr.repo}#${pr.number}/${pr.state}`} pr={pr} history={history.includes(pr)} />)}
             {pulls.length > 1 && (
               <button type="button" aria-expanded={expanded} onClick={() => setExpandedThread(expanded ? undefined : t.id)}
-                className="flex w-full items-center gap-2.5 px-4 py-1.5 text-sm text-slate-500 hover:bg-slate-50 dark:text-muted dark:hover:bg-raised">
-                <CaretDown aria-hidden className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
+                className="flex w-full items-center gap-2.5 px-4 py-1.5 text-sm text-slate-500 hover:text-slate-900 dark:text-muted dark:hover:text-white">
+                <CaretDown weight="regular" aria-hidden className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
                 {expanded ? "Mostrar menos" : `Mostrar más (${pulls.length - 1})`}
               </button>
             )}

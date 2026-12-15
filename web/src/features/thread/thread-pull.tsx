@@ -15,7 +15,8 @@ const actions = {
   reopen_pull: { label: "Reabrir", Icon: ArrowCounterClockwise },
 };
 type Action = keyof typeof actions;
-const button = "grid size-6 shrink-0 place-items-center rounded-md hover:bg-slate-200 hover:text-slate-900 disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-white";
+const plainButton = "grid size-6 shrink-0 place-items-center hover:text-slate-900 disabled:opacity-40 dark:hover:text-white";
+const button = `${plainButton} rounded-md hover:bg-slate-200 dark:hover:bg-white/10`;
 
 export function ThreadPull({ pr, history }: { pr: CardPull; history: boolean }) {
   const qc = useQueryClient();
@@ -72,11 +73,11 @@ export function ThreadPull({ pr, history }: { pr: CardPull; history: boolean }) 
             onClick={() => { act.mutate(confirm); setConfirm(undefined); }}>
             <Check className="size-3.5" />¿{actions[confirm].label}?
           </button>
-          <button type="button" className={button} aria-label="Cancelar" onClick={() => setConfirm(undefined)}><X className="size-3.5" /></button>
+          <button type="button" className={plainButton} aria-label="Cancelar" onClick={() => setConfirm(undefined)}><X weight="regular" className="size-3.5" /></button>
         </> : options.map(type => {
           const { Icon, label } = actions[type];
           return <button key={type} type="button" title={label} aria-label={`${label} #${pr.number}`} disabled={act.isPending}
-            className={button} onClick={() => { act.reset(); setConfirm(type); }}><Icon className="size-3.5" /></button>;
+            className={type === "close_pull" ? plainButton : button} onClick={() => { act.reset(); setConfirm(type); }}><Icon weight={type === "close_pull" ? "regular" : undefined} className="size-3.5" /></button>;
         })}
       </div>
     </div>
