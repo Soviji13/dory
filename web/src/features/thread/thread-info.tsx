@@ -1,7 +1,7 @@
 import { ProjectIcon } from "../../components/project-icon";
-import { CaretDown,Check,Copy,Database,GitBranch,GitDiff,GitPullRequest,Globe,Info,X } from "@phosphor-icons/react";
+import { CaretDown,Check,Copy,Database,GitBranch,GitDiff,Globe,Info,X } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { ThreadPull } from "./thread-pull";
 import { useEffect,useRef,useState } from "react";
 import { ApiError,type ThreadService,type ThreadView,type UsageWindow } from "../../api/client";
 import { useBoard,useCard,useMesh,useNode,useProjects } from "../../api/queries/hooks";
@@ -180,7 +180,7 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
         <Info weight="regular" className="size-4" />
       </button>
       {shown && (
-        <div ref={panel} role="region" aria-label="Información del hilo" className="notif-in absolute right-1 top-11 z-30 w-80 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:divide-border dark:border-border dark:bg-surface">
+        <div ref={panel} role="region" aria-label="Información del hilo" className="notif-in absolute right-1 top-11 z-30 max-h-[calc(100dvh-7rem)] w-80 overflow-y-auto overscroll-contain divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:divide-border dark:border-border dark:bg-surface">
           <div>
             <div className="flex items-center">
               {canSwitchEnv ? (
@@ -283,14 +283,12 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
           </div>
           {features.git && <div>
             <div className={row}><GitBranch weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="min-w-0 flex-1 truncate font-medium">{t.branch || "Sin rama"}</span></div>
-            {(expanded ? pulls : pulls.slice(0, 1)).map(pr => <Link key={`${pr.repo}#${pr.number}`} to="/github/$owner/$repo/$kind/$number" params={{ owner: pr.repo.split("/")[0], repo: pr.repo.split("/")[1], kind: "pulls", number: String(pr.number) }} title={pr.title ?? `PR #${pr.number}`}
-              className={`${row} w-full hover:bg-slate-50 dark:hover:bg-raised`}><GitPullRequest weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="shrink-0 font-medium">#{pr.number}</span>
-              <span className="min-w-0 flex-1 truncate text-xs text-slate-500 dark:text-muted">{pr.title}</span>
-              {pr.state && <span className="shrink-0 text-xs text-slate-500 dark:text-muted">{current?.history?.includes(pr) ? "Historial" : ({ open: "abierta", draft: "borrador", merged: "fusionada", closed: "cerrada" } as Record<string,string>)[pr.state] ?? "Sin estado"}</span>}</Link>)}
+            {(expanded ? pulls : pulls.slice(0, 1)).map(pr =>
+              <ThreadPull key={`${t.id}/${pr.repo}#${pr.number}/${pr.state}`} pr={pr} history={history.includes(pr)} />)}
             {pulls.length > 1 && (
               <button type="button" aria-expanded={expanded} onClick={() => setExpandedThread(expanded ? undefined : t.id)}
-                className="flex w-full items-center gap-1.5 py-1.5 pl-10 text-xs text-slate-500 hover:bg-slate-50 dark:text-muted dark:hover:bg-raised">
-                <CaretDown aria-hidden className={`size-3 transition-transform ${expanded ? "rotate-180" : ""}`} />
+                className="flex w-full items-center gap-2.5 px-4 py-1.5 text-sm text-slate-500 hover:bg-slate-50 dark:text-muted dark:hover:bg-raised">
+                <CaretDown aria-hidden className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
                 {expanded ? "Mostrar menos" : `Mostrar más (${pulls.length - 1})`}
               </button>
             )}
