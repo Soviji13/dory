@@ -488,7 +488,7 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
       {offline ? <div aria-disabled title={`${env.name} no está conectado: este hilo no se puede abrir ahora`} onContextMenu={menu.open}
         className={`flex min-w-0 cursor-not-allowed flex-col gap-0.5 rounded-lg px-3 ${archived ? "py-1.5" : "py-2.5"} opacity-50 ${hasDraft ? "bg-amber-100/90 dark:bg-amber-500/20" : ""}`}>{body}</div>
       : <Link to="/threads/$threadId" params={{ threadId: t.id }} onContextMenu={menu.open}
-        className={`group flex min-w-0 flex-col gap-0.5 rounded-lg px-3 ${archived ? "py-1.5" : "py-2.5"} transition-colors ${cardTone}`}>{body}</Link>}
+        className={`group flex min-w-0 flex-col gap-0.5 rounded-lg px-3 ${archived ? "py-1.5" : "py-2.5"} ${cardTone}`}>{body}</Link>}
       {hasDraft && (
         <button type="button" onClick={() => clearThreadDraft(t.id)} title="Descartar borrador" aria-label="Descartar borrador"
           className="absolute right-1.5 top-1.5 z-10 grid size-6 place-items-center rounded-md text-amber-800/80 transition-colors hover:bg-amber-300/60 hover:text-amber-950 dark:text-amber-200/80 dark:hover:bg-amber-400/25 dark:hover:text-amber-100">
