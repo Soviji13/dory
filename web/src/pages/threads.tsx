@@ -176,8 +176,7 @@ export function Threads() {
       if (item.thread.id !== threadId && drafts.has(item.thread.id)) return 0;
       if (item.state === "attention-waiting" || item.state === "attention-error") return 1;
       if (item.state === "working" || item.state === "waiting-subagents") return 2;
-      if (item.thread.unread) return 3;
-      return 4;
+      return 3;
     };
 
     for (const item of rollups.values()) {
