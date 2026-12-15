@@ -421,7 +421,16 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
     <span className="flex shrink-0 items-center text-slate-400 dark:text-muted"><EnvIcon {...env} /></span>
     <ProviderIcon driver={t.provider} model={t.model} compact />
   </>;
-  const body = <>
+  const archived = !!t.archived_at;
+  const body = archived ? (
+    <span className="flex min-w-0 items-center gap-2">
+      {chat ? <ChatCircle className="size-4 shrink-0 text-slate-500 dark:text-muted" /> : <ProjectIcon project={project} className="size-4 shrink-0" />}
+      <span className="min-w-0 flex-1 truncate text-sm text-slate-600 dark:text-text-secondary">{t.title || "Hilo"}</span>
+      <span className="shrink-0 text-[0.6875rem] tabular-nums text-slate-400 group-hover/row:invisible group-focus-within/row:invisible">
+        {ago(t.last_activity_at ?? t.created_at)}
+      </span>
+    </span>
+  ) : <>
     {/* Project, then the state: a pending action replaces the time. */}
     <span className={`flex h-5 min-w-0 items-center gap-2 text-[0.6875rem] ${hasDraft ? "pr-6 text-amber-900/75 dark:text-amber-200/80" : "text-slate-500 dark:text-muted"}`}>
       {chat ? <ChatCircle className="-mr-1 size-[1.125rem] shrink-0" /> : <ProjectIcon project={project} className="-mr-1 size-[1.125rem]" />}
@@ -477,9 +486,9 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
     <div className="group/row relative">
       {/* A thread whose node is offline stays listed but cannot be opened. */}
       {offline ? <div aria-disabled title={`${env.name} no está conectado: este hilo no se puede abrir ahora`} onContextMenu={menu.open}
-        className={`flex min-w-0 cursor-not-allowed flex-col gap-0.5 rounded-lg px-3 py-2.5 opacity-50 ${hasDraft ? "bg-amber-100/90 dark:bg-amber-500/20" : ""}`}>{body}</div>
+        className={`flex min-w-0 cursor-not-allowed flex-col gap-0.5 rounded-lg px-3 ${archived ? "py-1.5" : "py-2.5"} opacity-50 ${hasDraft ? "bg-amber-100/90 dark:bg-amber-500/20" : ""}`}>{body}</div>
       : <Link to="/threads/$threadId" params={{ threadId: t.id }} onContextMenu={menu.open}
-        className={`group flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2.5 transition-colors ${cardTone}`}>{body}</Link>}
+        className={`group flex min-w-0 flex-col gap-0.5 rounded-lg px-3 ${archived ? "py-1.5" : "py-2.5"} transition-colors ${cardTone}`}>{body}</Link>}
       {hasDraft && (
         <button type="button" onClick={() => clearThreadDraft(t.id)} title="Descartar borrador" aria-label="Descartar borrador"
           className="absolute right-1.5 top-1.5 z-10 grid size-6 place-items-center rounded-md text-amber-800/80 transition-colors hover:bg-amber-300/60 hover:text-amber-950 dark:text-amber-200/80 dark:hover:bg-amber-400/25 dark:hover:text-amber-100">
