@@ -252,7 +252,7 @@ export function Threads() {
             className="grid size-8 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-text-secondary dark:hover:bg-raised"><Plus weight="regular" className="size-4" /></Link>
         </div>
         <KeptWorktrees />
-        <div ref={listScroller} className="min-h-0 flex-1 no-scrollbar overflow-y-auto p-1">
+        <div ref={listScroller} className="min-h-0 flex-1 no-scrollbar overflow-y-auto overscroll-contain p-1">
           <ErrorText error={threads.error} />
           {threads.isPending && !threads.data && <p role="status" className="p-3 text-sm text-slate-500 dark:text-muted">Cargando hilos…</p>}
           {showNewThreadDraft && newThreadDraft && (
@@ -299,7 +299,7 @@ function ThreadSection({ title, open, onOpenChange, list = true, onContextMenu, 
   return (
     <section className="mt-3 first:mt-0">
       <button type="button" onClick={() => onOpenChange(!open)} onContextMenu={onContextMenu} aria-expanded={open}
-        className="flex items-center gap-1 rounded-md px-2 py-1.5 text-left text-xs font-medium text-slate-500 transition-colors hover:text-slate-800 dark:text-muted dark:hover:text-text-primary">
+        className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:text-muted dark:hover:bg-raised/60 dark:hover:text-zinc-200">
         <span>{title}</span>
         <CaretRight weight="bold" className={`size-3 shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
       </button>
@@ -322,14 +322,20 @@ function VirtualThreads({ items, scroller, row }: {
   useLayoutEffect(() => {
     const s = scroller.current, b = box.current;
     if (!s || !b) return;
-    const update = () => setMargin(Math.round(b.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop));
+    const update = () => {
+      const next = Math.round(b.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop);
+      setMargin((prev) => (prev === next ? prev : next));
+    };
     update();
     const observer = new ResizeObserver(update);
-    for (const sibling of s.children) if (!sibling.contains(b)) observer.observe(sibling);
+    for (const sibling of s.children) {
+      if (sibling.contains(b)) break;
+      observer.observe(sibling);
+    }
     return () => observer.disconnect();
-  });
+  }, [scroller]);
   const virt = useVirtualizer({
-    count: items.length, getScrollElement: () => scroller.current, estimateSize: () => 84, overscan: 10,
+    count: items.length, getScrollElement: () => scroller.current, estimateSize: () => 68, overscan: 10,
     scrollMargin: margin, getItemKey: (i) => items[i]?.thread.id ?? i,
   });
   const rows = virt.getVirtualItems();
