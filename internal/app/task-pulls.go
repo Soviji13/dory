@@ -218,7 +218,7 @@ func (a *Tasks) RefreshPulls(ctx context.Context, source TaskPullSource) (change
 			// An open PR disappearing from the overview loses its known
 			// status. Wait for the first overview if it is still loading.
 			missing := p.raw != "" && p.raw != "{}" && !overview.Refreshing
-			if !missing && now.Sub(p.at) < taskPullTTL && p.state != "merged" && p.state != "closed" {
+			if !missing && now.Sub(p.at) < taskPullTTL {
 				continue
 			}
 			remaining--
