@@ -1,4 +1,4 @@
-import { CheckCircle,CircleDashed,CircleNotch,Clock,FileDashed,FileText,GitMerge,GitPullRequest,Prohibit,Warning,XCircle } from "@phosphor-icons/react";
+import { Archive,Chats,CheckCircle,CircleDashed,CircleNotch,Clock,FileDashed,FileText,GitMerge,GitPullRequest,Prohibit,Warning,XCircle } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { memo,useId,useLayoutEffect,useRef,useState } from "react";
@@ -15,18 +15,19 @@ import { slot } from "./card-status";
 
 const MOBILE_PAGE = 5;
 
-export function PullSummary({ c }: { c: Card }) {
+function PullSummary({ c }: { c: Card }) {
   const count = (state: string) => c.pulls.filter(p => p.state === state).length;
-  return <div className="min-w-0 flex-1 basis-full space-y-1.5 text-xs tabular-nums text-slate-600 dark:text-muted">
-    <div className="flex flex-wrap gap-x-2">
-      <strong className="text-slate-900 dark:text-text">{c.pulls.length} PRs</strong>
-      {(["merged", "open", "draft", "closed", "unknown"] as const).map((state, index) => count(state) > 0 &&
-        <span key={state}>{count(state)} {["fusionadas","abiertas","en borrador","cerradas","sin estado"][index]}</span>)}
-    </div>
-    <div className="flex h-1 overflow-hidden rounded-full bg-slate-200 dark:bg-border" aria-hidden>
-      {["merged","open","draft"].map((state, i) => <span key={state} className={["bg-purple-500","bg-emerald-500","bg-slate-400"][i]} style={{width: count(state) / c.pulls.length * 100 + "%"}} />)}
-    </div>
-  </div>;
+  const merged = count("merged");
+  const label = [
+    `${merged} de ${c.pulls.length} PRs fusionadas`,
+    count("open") && `Abiertas: ${count("open")}`,
+    count("draft") && `En borrador: ${count("draft")}`,
+    count("closed") && `Cerradas: ${count("closed")}`,
+    count("unknown") && `Sin estado: ${count("unknown")}`,
+  ].filter(Boolean).join(" · ");
+  return <span className={`${PILL} tabular-nums`} title={label} aria-label={label}>
+    <GitPullRequest aria-hidden className="size-3.5" />{merged}/{c.pulls.length}
+  </span>;
 }
 
 // ColumnCards shows the cards that fit in the visible height on desktop, and pages by 5 cards on mobile.
@@ -198,11 +199,17 @@ export function ThreadEnv({ nodeId, className }: { nodeId: string; className: st
 }
 
 // ThreadRow links to the latest thread and, with more than one, opens a menu with all of them.
-export function ThreadRow({ threads }: { threads: Thread[] }) {
+export function ThreadRow({ threads, archived = 0 }: { threads: Thread[]; archived?: number }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
   const sorted = [...threads].sort((a, b) => linkedAt(b).localeCompare(linkedAt(a)));
   const t = sorted[0];
+  const total = threads.length + archived;
+  const working = threads.filter(t => t.status === "working").length;
+  const waiting = threads.filter(t => t.status === "waiting" || t.status === "error").length;
+  const label = `${working} de ${total} hilos trabajando · Requieren atención: ${waiting} · Archivados: ${archived}`;
+  const count = <><Chats aria-hidden className="size-3.5" />{working}/{total}</>;
+  const counter = "inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium tabular-nums text-slate-500 dark:text-muted";
   const place = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
@@ -219,8 +226,10 @@ export function ThreadRow({ threads }: { threads: Thread[] }) {
         <span className="min-w-0 truncate">{t.model || t.provider}</span>
         <ThreadDot t={t} />
       </Link>
+      {sorted.length === 1 && archived > 0 && <span title={label} aria-label={label} className={counter}>{count}</span>}
       {sorted.length > 1 && (<>
-        <button type="button" popoverTarget={id} onClick={place} aria-label={`Ver los ${sorted.length} hilos`} className="rounded-md px-1.5 py-0.5 font-medium text-slate-500 hover:bg-slate-100 dark:text-muted dark:hover:bg-white/5">+{sorted.length - 1}</button>
+        <button type="button" popoverTarget={id} onClick={place} title={label} aria-label={`Ver los ${sorted.length} hilos sin archivar · ${label}`}
+          className={`${counter} hover:bg-slate-100 dark:hover:bg-white/5`}>{count}</button>
         <div ref={menu} id={id} popover="auto" role="menu" className="fixed m-0 w-72 rounded-xl border border-slate-200 bg-white p-1 text-slate-900 shadow-xl dark:border-border-strong dark:bg-surface dark:text-white">
           {sorted.map((x) => (
             <Link key={x.id} to="/threads/$threadId" params={{ threadId: x.id }} role="menuitem" className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-inherit no-underline hover:bg-slate-100 dark:hover:bg-raised">
@@ -333,13 +342,10 @@ export const TaskCard = memo(function TaskCard({ c, byThread, onOpen, onDrag, on
           </div>
         )}
         {byThread ? <span className="truncate text-xs text-slate-500 dark:text-muted">{c.parent_title || "Sin tarea"} · {c.threads[0]?.provider}</span>
-          : c.threads.length + (c.archived_threads?.length ?? 0) > 1 ?
-            <div className="flex flex-wrap gap-x-2 text-xs text-slate-500 dark:text-muted">
-              <strong>{c.threads.length + (c.archived_threads?.length ?? 0)} hilos</strong>
-              {working && <span>{c.threads.filter(t => t.status === "working").length} trabajando</span>}
-              {c.threads.some(t => ["waiting","error"].includes(t.status)) && <span className="text-orange-600">{c.threads.filter(t => ["waiting","error"].includes(t.status)).length} requieren atención</span>}
-              {!!c.archived_threads?.length && <span>{c.archived_threads.length} archivados</span>}
-            </div> : c.threads.length > 0 && <ThreadRow threads={c.threads} />}
+          : c.threads.length > 0 ? <ThreadRow threads={c.threads} archived={c.archived_threads?.length} />
+          : !!c.archived_threads?.length && <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-muted" title="Hilos archivados">
+              <Archive aria-hidden className="size-3.5" />{c.archived_threads.length}
+            </span>}
       </div>
       <div className={`flex shrink-0 items-center gap-2 border-t border-slate-300 px-2.5 text-xs dark:border-white/10 ${merge || markReady ? "py-2.5" : "py-2"}`}>
         <span key={footText} className={`notif-in inline-flex min-w-0 flex-1 items-center gap-1.5 font-medium ${st.cls}`} title={footText}>{st.busy && !working && <CircleNotch aria-hidden="true" className="size-3 shrink-0 animate-spin" />}<span className="truncate">{footText}</span></span>
