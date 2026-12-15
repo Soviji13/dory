@@ -268,9 +268,8 @@ func deleteRow(ctx context.Context, tx *sql.Tx, entity, id string) error {
 	return nil
 }
 
-// detachThread removes what this node keeps about a thread, and the links to
-// it, before its row goes: foreign keys are checked at once, and marks of one
-// batch apply in any order.
+// detachThread removes what this node keeps about a thread before its row
+// goes. Replicated references to it are resolved by deleteRow's references loop.
 func detachThread(ctx context.Context, tx *sql.Tx, id string) error {
 	for _, q := range []string{
 		`DELETE FROM thread_messages WHERE thread_id = ?1`,
@@ -281,9 +280,7 @@ func detachThread(ctx context.Context, tx *sql.Tx, id string) error {
 		`DELETE FROM thread_requests WHERE thread_id = ?1`,
 		`DELETE FROM thread_browser_tabs WHERE thread_id = ?1`,
 		`DELETE FROM thread_delegations WHERE parent_thread_id = ?1 OR child_thread_id = ?1`,
-		`DELETE FROM thread_pulls WHERE thread_id = ?1`,
-		`UPDATE threads SET parent_id = NULL WHERE parent_id = ?1`,
-		`UPDATE threads SET origin_id = NULL WHERE origin_id = ?1`,
+		`DELETE FROM thread_state WHERE thread_id = ?1`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, id); err != nil {
 			return fmt.Errorf("oplog: detach thread %s: %w", id, err)
@@ -292,9 +289,14 @@ func detachThread(ctx context.Context, tx *sql.Tx, id string) error {
 	return nil
 }
 
+type clearedRef struct {
+	column, target string
+}
+
 // dropPurgedRefs clears the references of a row to purged ones. It reports
-// false when the row cannot exist without one of them.
-func dropPurgedRefs(ctx context.Context, tx *sql.Tx, t schema.Entity, keys []string, values map[string]any) (bool, error) {
+// false when the row cannot exist without one of them, and the refs it cleared.
+func dropPurgedRefs(ctx context.Context, tx *sql.Tx, t schema.Entity, keys []string, values map[string]any) ([]clearedRef, bool, error) {
+	var cleared []clearedRef
 	for _, ref := range references {
 		if ref.entity != t.Name {
 			continue
@@ -311,17 +313,38 @@ func dropPurgedRefs(ctx context.Context, tx *sql.Tx, t schema.Entity, keys []str
 		var gone bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM purges WHERE entity = ? AND target_id = ?) AND NOT EXISTS(SELECT 1 FROM "+
 			parent.Table+" WHERE id = ?)", ref.parent, target, target).Scan(&gone); err != nil {
-			return false, err
+			return nil, false, err
 		}
 		if !gone {
 			continue
 		}
 		if ref.required {
-			return false, nil
+			return nil, false, nil
 		}
 		values[ref.column] = nil
+		cleared = append(cleared, clearedRef{column: ref.column, target: target})
 	}
-	return true, nil
+	return cleared, true, nil
+}
+
+// clearPurgedRefs makes the cleared references authoritative in the operations
+// and snapshots used to resend the row, so a peer bootstrapping later does not
+// receive a link to a purged row.
+func clearPurgedRefs(ctx context.Context, tx *sql.Tx, entity, id string, cleared []clearedRef) error {
+	for _, ref := range cleared {
+		path := "$." + ref.column
+		if _, err := tx.ExecContext(ctx, `UPDATE ops SET fields = json_set(fields, ?1, json('null'))
+			WHERE entity = ?2 AND entity_id = ?3 AND json_type(fields, ?1) = 'text' AND json_extract(fields, ?1) = ?4`,
+			path, entity, id, ref.target); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE row_snapshots SET columns = json_set(columns, ?1, json('null'))
+			WHERE entity = ?2 AND entity_id = ?3 AND json_type(columns, ?1) IS NOT NULL`,
+			path+".v", entity, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // applyStoredPurges applies the marks received by a version of this node that

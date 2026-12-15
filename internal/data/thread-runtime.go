@@ -71,7 +71,7 @@ func (s *Store) PurgeThreads(ctx context.Context, ids []string) error {
 		return nil
 	}
 	var targets []oplog.Target
-	var derived []string
+	unlinks := map[string]map[string]any{}
 	for _, id := range ids {
 		for _, q := range []struct{ entity, sql string }{
 			{"thread_pull", `SELECT thread_id || '/' || repository_id || '/' || number FROM thread_pulls WHERE thread_id = ?1`},
@@ -86,19 +86,33 @@ func (s *Store) PurgeThreads(ctx context.Context, ids []string) error {
 			}
 		}
 		targets = append(targets, oplog.Target{Entity: "thread", ID: id})
-		children, err := s.ids(ctx, `SELECT id FROM threads WHERE origin_id = ?1`, id)
-		if err != nil {
-			return err
-		}
-		for _, child := range children {
-			if !slices.Contains(ids, child) {
-				derived = append(derived, child)
+		for _, link := range []struct{ column, sql string }{
+			{"parent_id", `SELECT id FROM threads WHERE parent_id = ?1`},
+			{"origin_id", `SELECT id FROM threads WHERE origin_id = ?1`},
+		} {
+			children, err := s.ids(ctx, link.sql, id)
+			if err != nil {
+				return err
+			}
+			for _, child := range children {
+				if slices.Contains(ids, child) {
+					continue
+				}
+				if unlinks[child] == nil {
+					unlinks[child] = map[string]any{}
+				}
+				unlinks[child][link.column] = nil
 			}
 		}
 	}
+	linked := make([]string, 0, len(unlinks))
+	for id := range unlinks {
+		linked = append(linked, id)
+	}
+	slices.Sort(linked)
 	return s.log.Tx(ctx, func(tx *oplog.Tx) error {
-		for _, id := range derived {
-			if _, err := tx.Write("thread", id, map[string]any{"origin_id": nil}); err != nil {
+		for _, id := range linked {
+			if _, err := tx.Write("thread", id, unlinks[id]); err != nil {
 				return err
 			}
 		}
