@@ -46,8 +46,11 @@ type Update struct {
 
 // Queued is a message waiting for the running turn to end.
 type Queued struct {
-	origin *peerapi.ClientSnapshot
-	RunID  string       `json:"run_id"`
+	origin      *peerapi.ClientSnapshot
+	beforeStart func(context.Context)
+	userSaved   bool
+	startedAt   string
+	RunID       string       `json:"run_id"`
 	Text   string       `json:"text"`
 	Files  []Attachment `json:"files,omitempty"`
 	// Sender is the thread whose agent sent the message; empty for the user.
@@ -398,18 +401,25 @@ func (m *Manager) Send(ctx context.Context, id, text string, files ...Attachment
 	return m.SendFrom(ctx, id, "", text, files...)
 }
 
+// SendAsync starts a turn without waiting for the harness to launch.
+// When beforeStart is non-nil it runs in the turn's background goroutine
+// before the harness starts (for example, auto-pulling the branch).
+func (m *Manager) SendAsync(ctx context.Context, id, text string, beforeStart func(context.Context), files ...Attachment) error {
+	return m.send(ctx, id, "", text, false, true, beforeStart, files)
+}
+
 // SendFrom is Send for a message an agent of the sender thread writes.
 func (m *Manager) SendFrom(ctx context.Context, id, sender, text string, files ...Attachment) error {
-	return m.send(ctx, id, sender, text, false, files)
+	return m.send(ctx, id, sender, text, false, false, nil, files)
 }
 
 // SendSteer is Send from the user that, on a busy thread, stops the open turn
 // and runs the message next instead of queueing it behind the turn.
 func (m *Manager) SendSteer(ctx context.Context, id, text string, files ...Attachment) error {
-	return m.send(ctx, id, "", text, true, files)
+	return m.send(ctx, id, "", text, true, false, nil, files)
 }
 
-func (m *Manager) send(ctx context.Context, id, sender, text string, steer bool, files []Attachment) error {
+func (m *Manager) send(ctx context.Context, id, sender, text string, steer, async bool, beforeStart func(context.Context), files []Attachment) error {
 	if strings.TrimSpace(text) == ClearCommand && len(files) == 0 {
 		return m.Clear(ctx, id)
 	}
@@ -417,7 +427,7 @@ func (m *Manager) send(ctx context.Context, id, sender, text string, steer bool,
 		return err
 	}
 	origin, _ := ctx.Value(originKey{}).(*peerapi.ClientSnapshot)
-	return m.do(id, &command{kind: cmdSend, ctx: ctx, steer: steer, queued: Queued{origin: origin, RunID: newRunID(), Text: text, Files: files, Sender: sender}}).err
+	return m.do(id, &command{kind: cmdSend, ctx: ctx, steer: steer, async: async, queued: Queued{origin: origin, beforeStart: beforeStart, RunID: newRunID(), Text: text, Files: files, Sender: sender}}).err
 }
 
 // ClearCommand is Dory's own /clear, the same for every harness.
@@ -623,6 +633,15 @@ func (m *Manager) start(ctx context.Context, t data.Thread, q Queued) (startedTu
 		if err != nil {
 			return startedTurn{}, err
 		}
+		if q.userSaved {
+			filtered := history[:0]
+			for _, msg := range history {
+				if msg.RunID != run {
+					filtered = append(filtered, msg)
+				}
+			}
+			history = filtered
+		}
 		prompt, transferred = portablePrompt(history, prompt)
 		if transferred {
 			// A provider file contains only its segment of this conversation.
@@ -631,7 +650,10 @@ func (m *Manager) start(ctx context.Context, t data.Thread, q Queued) (startedTu
 			}
 		}
 	}
-	startedAt := now()
+	startedAt := q.startedAt
+	if startedAt == "" {
+		startedAt = now()
+	}
 	turn := Turn{ReportAdmission: q.Question != "", ThreadID: t.ID, RunID: run, Dir: dir, Text: prompt, Model: t.Model, Effort: t.Effort, Session: session, Attachments: files,
 		FullAccess: t.RuntimeMode != "approval-required", Tools: turnTools(t.Mode)}
 	historyChars := len(turn.Text) - len(userPrompt)
@@ -664,17 +686,16 @@ func (m *Manager) start(ctx context.Context, t data.Thread, q Queued) (startedTu
 		current.ReportedModel = previous.ReportedModel
 	}
 	change := modelChange{From: previous, To: current, Handoff: transferred}
-	m.setStatus(ctx, t.ID, "working", "")
+	if !q.userSaved {
+		m.setStatus(ctx, t.ID, "working", "")
+	}
 	m.saveTurnModel(ctx, t.ID, current)
 	if marker.ID != "" {
 		m.saveModelChange(ctx, marker, change)
 	}
-	code := ""
-	if q.Question != "" {
-		// The card already shows the answer; the chat draws this one briefly.
-		code = "question.answer"
+	if !q.userSaved {
+		m.saveUserMessage(ctx, t.ID, q, startedAt)
 	}
-	m.save(ctx, Message{ID: run + ":user", ThreadID: t.ID, RunID: run, Role: "user", Code: code, Text: text, Detail: attachmentsDetail(files), CreatedAt: startedAt, SenderThreadID: q.Sender})
 	m.clearTaskValidating(ctx, t)
 	return startedTurn{thread: t, session: sessionRun, marker: marker, change: change,
 		usage: newLedger(userPrompt, len(turn.Text)-len(prompt), historyChars), run: run, root: root, base: base, question: q.Question}, nil
@@ -706,6 +727,19 @@ func (m *Manager) setStatus(ctx context.Context, id, status, failure string) {
 	}
 	m.publish(Update{ThreadID: id, Status: status, Error: failure})
 	m.emitJSON(ctx, id, EventStateChanged, map[string]string{"status": status, "error": failure})
+}
+
+func (m *Manager) saveUserMessage(ctx context.Context, threadID string, q Queued, createdAt string) {
+	code := ""
+	if q.Question != "" {
+		// The card already shows the answer; the chat draws this one briefly.
+		code = "question.answer"
+	}
+	m.save(ctx, Message{
+		ID: q.RunID + ":user", ThreadID: threadID, RunID: q.RunID,
+		Role: "user", Code: code, Text: q.Text, Detail: attachmentsDetail(q.Files),
+		CreatedAt: createdAt, SenderThreadID: q.Sender,
+	})
 }
 
 // clearTaskValidating clears stage="validating" on a thread's linked task when

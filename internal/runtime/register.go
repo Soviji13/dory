@@ -39,6 +39,20 @@ func (m *Manager) register(ctx context.Context, t data.Thread, dir, baseBranch, 
 	})
 }
 
+// RebindWorkspace moves an existing idle thread to a new directory/worktree
+// and resets its harness session so the next turn starts in the new workspace
+// with portable history.
+func (m *Manager) RebindWorkspace(ctx context.Context, id, provider, dir, baseBranch string) error {
+	root := workspace.RepoRoot(ctx, dir)
+	if _, err := m.db.ExecContext(ctx,
+		`UPDATE thread_runtime SET worktree_path = ?, base_branch = ?, workspace_root = ?, session_id = '', session_provider = '' WHERE thread_id = ?`,
+		dir, baseBranch, root, id); err != nil {
+		return err
+	}
+	m.pool.CloseProcess(id, provider)
+	return nil
+}
+
 // RegisterExternal resumes an existing session and copies its history into Dory.
 func (m *Manager) RegisterExternal(ctx context.Context, t data.Thread, e External) (data.Thread, error) {
 	m.adoptMu.Lock()

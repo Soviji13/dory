@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/migueel15/dory/internal/app"
 	"github.com/migueel15/dory/internal/data"
@@ -143,6 +144,11 @@ func TestArchiveRemovesWorktree(t *testing.T) {
 
 	if err := s.Threads.Archive(ctx, clean.ID, app.ArchiveOptions{}); err != nil {
 		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(cleanDir); os.IsNotExist(err) {
+			break
+		}
 	}
 	if _, err := os.Stat(cleanDir); !os.IsNotExist(err) {
 		t.Error("el worktree limpio debía borrarse")

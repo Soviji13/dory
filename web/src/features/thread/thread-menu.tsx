@@ -1,13 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate,useParams } from "@tanstack/react-router";
+import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useState,type MouseEvent } from "react";
 import {
   type ArchiveGroupResult, type Thread, type ThreadActionBody, type ThreadActionResponse,
 } from "../../api/client";
 import { qk } from "../../api/queries/keys";
+import { useProjects } from "../../api/queries/hooks";
 import { useThreadAction } from "../../api/queries/threads";
-import { askConfirm } from "../../components/confirm";
+import { askConfirm, askConfirmWithOption } from "../../components/confirm";
 import { ContextMenu } from "../../components/context-menu";
+import { ProjectIcon } from "../../components/project-icon";
 import { threadMode } from "../../thread-mode";
 
 type MenuThread = Thread & { worktree?: string };
@@ -110,10 +112,13 @@ export function useArchiveFlow(t: MenuThread | undefined) {
 // header and the side list share it.
 export function useThreadMenu(
   t: (Thread & { worktree?: string }) | undefined,
-  o: { hasChildren?: boolean; child?: boolean } = {},
+  o: { hasChildren?: boolean; child?: boolean; onRename?: () => void } = {},
 ) {
   const flow = useArchiveFlow(t);
   const qc = useQueryClient();
+  const projects = useProjects();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const act = useThreadAction(t?.id ?? "", {
     onSuccess: () => {
@@ -124,23 +129,108 @@ export function useThreadMenu(
   });
   const open = (e: MouseEvent) => { if (!t) return; e.preventDefault(); setAt({ x: e.clientX, y: e.clientY }); };
   const unarchive = () => act.mutate({ action: "unarchive" });
+  const unpin = () => act.mutate({ action: "unpin" });
+  const renameTo = (title: string) => {
+    const trimmed = title.trim();
+    if (t && trimmed && trimmed !== t.title) act.mutate({ action: "rename", title: trimmed });
+  };
+  const rename = () => {
+    if (!t) return;
+    o.onRename?.();
+  };
+  const remove = async () => {
+    if (!t) return;
+    const hasWorktree = !o.child && (!!t.worktree || flow.deletesWorktree);
+    const subNote = !o.child && (o.hasChildren || !t.parent_id) ? " También se eliminarán sus subagentes." : "";
+    const msg = `¿Eliminar el hilo permanentemente? Se borrará de todos los nodos y no se puede deshacer.${subNote}`;
+    let keepWorktree = true;
+    if (hasWorktree) {
+      const res = await askConfirmWithOption(msg, "Eliminar también su worktree y cambios locales", "Eliminar", true);
+      if (!res) return;
+      keepWorktree = !res.checked;
+    } else {
+      const ok = await askConfirm(msg, "Eliminar");
+      if (!ok) return;
+    }
+    try {
+      await act.mutateAsync({ action: "delete", keep_worktree: keepWorktree });
+      qc.invalidateQueries({ queryKey: qk.threads() });
+      qc.invalidateQueries({ queryKey: qk.threads("archived") });
+      if (pathname === `/threads/${t.id}`) navigate({ to: "/threads" });
+    } catch {
+      // The error stays in act.error.
+    }
+  };
   // A child archives without touching its worktree, parent and siblings.
   const archive = o.child ? flow.archiveChild : flow.archive;
   const showSubagents = !!t && !t.archived_at && (o.hasChildren || !t.parent_id);
   const deletesWorktree = !o.child && flow.deletesWorktree;
+  const offline = !!t?.state_stale;
+  const offlineReason = offline ? "El entorno no está conectado" : undefined;
+  const hasWorkspace = !!t && !!(t.project_id || t.branch || t.worktree);
+  const otherProjects = (projects.data ?? []).filter((p) => p.id !== t?.project_id);
+  const moveDisabledReason = !t ? undefined
+    : offline ? offlineReason
+    : t.mode === "chat" ? "Los hilos en modo chat no tienen proyecto ni repositorio"
+    : hasWorkspace ? undefined
+    : t.status === "working" ? "Espera a que termine el turno actual para mover el hilo"
+    : !(projects.data?.length) ? "No hay proyectos disponibles"
+    : undefined;
+  const continueInProject = async (projectId: string) => {
+    if (!t) return;
+    try {
+      const created = await act.mutateAsync({ action: "continue_project", project_id: projectId });
+      qc.invalidateQueries({ queryKey: qk.threads() });
+      navigate({ to: "/threads/$threadId", params: { threadId: created.id } });
+    } catch {
+      // The error stays in act.error.
+    }
+  };
+  const projectAction = !o.child && t && !t.archived_at
+    ? hasWorkspace && t.mode !== "chat"
+      ? {
+          label: "Continuar en otro proyecto",
+          disabled: offline || otherProjects.length === 0,
+          title: offline ? offlineReason : otherProjects.length === 0 ? "No hay otros proyectos disponibles" : "Crea un hilo nuevo en otro proyecto enlazado a este, sin tocar su worktree",
+          children: offline || otherProjects.length === 0
+            ? undefined
+            : otherProjects.map((p) => ({
+                label: p.name,
+                icon: <ProjectIcon project={p} className="size-4" />,
+                run: () => void continueInProject(p.id),
+              })),
+        }
+      : {
+          label: "Mover a proyecto",
+          disabled: !!moveDisabledReason,
+          title: moveDisabledReason,
+          children: moveDisabledReason
+            ? undefined
+            : (projects.data ?? []).map((p) => ({
+                label: p.name,
+                icon: <ProjectIcon project={p} className="size-4" />,
+                run: () => act.mutate({ action: "move_project", project_id: p.id }),
+              })),
+        }
+    : null;
   const menu = at && t ? (
-    <ContextMenu x={at.x} y={at.y} label="Acciones del hilo" onClose={() => setAt(null)} actions={
+    <ContextMenu x={at.x} y={at.y} label="Acciones del hilo" submenuLabel={projectAction?.label ?? "Proyecto"} onClose={() => setAt(null)} actions={
       t.archived_at
-        ? [{ label: "Desarchivar", run: unarchive }]
+        ? [
+            { label: "Desarchivar", run: unarchive },
+            { label: "Eliminar", run: () => void remove(), danger: true, separated: true },
+          ]
         : [
+            ...(o.onRename ? [{ label: "Renombrar", run: rename }] : []),
             { label: t.pinned_at ? "Desfijar" : "Fijar", run: () => act.mutate({ action: t.pinned_at ? "unpin" : "pin" }) },
-            { label: deletesWorktree ? "Archivar (borra su worktree)" : "Archivar", run: archive },
-            ...(showSubagents ? [{ label: "Archivar subagentes", run: flow.archiveSubagents }] : []),
+            { label: "Archivar", run: archive, disabled: offline, title: offlineReason },
+            ...(projectAction ? [projectAction] : []),
+            { label: "Eliminar", run: () => void remove(), danger: true, separated: true, disabled: offline, title: offlineReason },
           ]
     } />
   ) : null;
   return {
-    open, menu, archive, archiveSubagents: flow.archiveSubagents, unarchive, deletesWorktree,
+    open, menu, archive, archiveSubagents: flow.archiveSubagents, unarchive, unpin, renameTo, deletesWorktree,
     pending: act.isPending || flow.pending, error: act.error ?? flow.error,
   };
 }

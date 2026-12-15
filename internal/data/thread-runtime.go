@@ -55,3 +55,40 @@ func (s *Store) ArchiveThread(ctx context.Context, id string) error {
 		return err
 	})
 }
+
+// PatchThread applies a replicated patch to a thread row.
+func (s *Store) PatchThread(ctx context.Context, id string, fields Fields) (Thread, error) {
+	return s.Threads().Patch(ctx, id, fields)
+}
+
+// PurgeThreads permanently deletes threads across all nodes (bypassing the
+// trash list, since archived threads are not in trashKinds) and removes their
+// local runtime/message rows first so foreign keys to threads(id) are satisfied.
+func (s *Store) PurgeThreads(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var targets []oplog.Target
+	for _, id := range ids {
+		for _, q := range []struct{ entity, sql string }{
+			{"thread_pull", `SELECT thread_id || '/' || repository_id || '/' || number FROM thread_pulls WHERE thread_id = ?1`},
+			{"artifact_link", `SELECT artifact_id || '/' || thread_id FROM artifact_links WHERE thread_id = ?1`},
+		} {
+			depIDs, err := s.ids(ctx, q.sql, id)
+			if err != nil {
+				return err
+			}
+			for _, depID := range depIDs {
+				targets = append(targets, oplog.Target{Entity: q.entity, ID: depID})
+			}
+		}
+		targets = append(targets, oplog.Target{Entity: "thread", ID: id})
+	}
+	for _, id := range ids {
+		for _, table := range []string{"thread_messages", "thread_runtime", "thread_events", "thread_delegations", "thread_questions"} {
+			_, _ = s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE thread_id = ?`, id)
+		}
+		_, _ = s.db.ExecContext(ctx, `UPDATE threads SET origin_id = NULL WHERE origin_id = ?`, id)
+	}
+	return s.log.Purge(ctx, oplog.PurgeManual, s.now().UTC().Format(time.RFC3339Nano), targets)
+}
