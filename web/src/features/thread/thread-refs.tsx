@@ -97,8 +97,7 @@ export function RefChip({ r, listVisible, pulls = [] }: { r: GhRef; listVisible:
   return (
     <span ref={chip} onPointerEnter={(e) => setAnchor(e.currentTarget)} onPointerLeave={() => setAnchor(null)} aria-label={`${labelKind} #${r.number} · ${label}${pulls.length > 1 ? ` · ${pulls.length} PRs en total` : ""}`}
       className={`inline-flex shrink-0 items-center gap-0.5 text-[0.6875rem] tabular-nums ${tone}`}>
-      <Glyph className="size-3.5" />#{r.number}
-      {pulls.length > 1 && <span>({pulls.length})</span>}
+      <Glyph className="size-3.5" />{pulls.length > 1 ? `+${pulls.length - 1}` : `#${r.number}`}
       {anchor && (
         <HoverCard key={title ?? ""} anchor={anchor}>
           {/* One line inside the tooltip bubble: state icon, number and title. */}
