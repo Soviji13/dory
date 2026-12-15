@@ -1,7 +1,7 @@
 ---
 name: dory-issue
 description: "Report bugs or suggest improvements for Dory itself in migueel15/dory from the chat. Use only when the user describes a problem or feature request about Dory (UI, MCP, nodes, skills, apps), never for issues in the user's own project."
-version: 1
+version: 2
 ---
 
 # Crear issues en Dory
@@ -87,7 +87,9 @@ Contexto adicional, ejemplos o referencias (opcional).
 
 **Nunca publiques ni abras una issue sin la confirmación explícita del usuario** tras revisar el borrador.
 
-Una vez confirmado:
+Si el hilo trabaja en `migueel15/dory` y la incidencia corresponde al objetivo actual, usa `create_issue` tras la confirmación. Si el hilo ya tiene una tarea con issue, la nueva incidencia tendrá su propia tarea y el hilo conservará la anterior. Devuelve el enlace. Si la publicación da un resultado ambiguo, comprueba si se creó antes de reintentar.
+
+Para informes desde otro proyecto, una tarea ajena a la incidencia o sin esa herramienta, publica tras la confirmación sin vincular el informe al trabajo actual.
 
 - **Con `gh` autenticado** (`gh auth status` correcto): crea la issue escribiendo el cuerpo en un fichero temporal y pásalo con `--body-file`:
   ```bash

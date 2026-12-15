@@ -63,3 +63,4 @@
 | [ADR-059](adr-059-administracion-de-proveedores.md) | Administración de proveedores por nodo | accepted |
 | [ADR-060](adr-060-preguntas-asincronas.md) | Preguntas asíncronas con entrega según la sesión | accepted |
 | [ADR-061](adr-061-ciclos-de-hilo.md) | Ciclos de trabajo por hilo | accepted |
+| [ADR-062](adr-062-hilos-y-tareas.md) | Hilos y tareas | accepted |
