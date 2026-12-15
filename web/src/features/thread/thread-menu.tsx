@@ -164,9 +164,12 @@ export function useThreadMenu(
   const archive = o.child ? flow.archiveChild : flow.archive;
   const showSubagents = !!t && !t.archived_at && (o.hasChildren || !t.parent_id);
   const deletesWorktree = !o.child && flow.deletesWorktree;
+  const offline = !!t?.state_stale;
+  const offlineReason = offline ? "El entorno no está conectado" : undefined;
   const hasWorkspace = !!t && !!(t.project_id || t.branch || t.worktree);
   const otherProjects = (projects.data ?? []).filter((p) => p.id !== t?.project_id);
   const moveDisabledReason = !t ? undefined
+    : offline ? offlineReason
     : t.mode === "chat" ? "Los hilos en modo chat no tienen proyecto ni repositorio"
     : hasWorkspace ? undefined
     : t.status === "working" ? "Espera a que termine el turno actual para mover el hilo"
@@ -186,9 +189,9 @@ export function useThreadMenu(
     ? hasWorkspace && t.mode !== "chat"
       ? {
           label: "Continuar en otro proyecto",
-          disabled: otherProjects.length === 0,
-          title: otherProjects.length === 0 ? "No hay otros proyectos disponibles" : "Crea un hilo nuevo en otro proyecto enlazado a este, sin tocar su worktree",
-          children: otherProjects.length === 0
+          disabled: offline || otherProjects.length === 0,
+          title: offline ? offlineReason : otherProjects.length === 0 ? "No hay otros proyectos disponibles" : "Crea un hilo nuevo en otro proyecto enlazado a este, sin tocar su worktree",
+          children: offline || otherProjects.length === 0
             ? undefined
             : otherProjects.map((p) => ({
                 label: p.name,
@@ -219,9 +222,9 @@ export function useThreadMenu(
         : [
             ...(o.onRename ? [{ label: "Renombrar", run: rename }] : []),
             { label: t.pinned_at ? "Desfijar" : "Fijar", run: () => act.mutate({ action: t.pinned_at ? "unpin" : "pin" }) },
-            { label: "Archivar", run: archive },
+            { label: "Archivar", run: archive, disabled: offline, title: offlineReason },
             ...(projectAction ? [projectAction] : []),
-            { label: "Eliminar", run: () => void remove(), danger: true, separated: true },
+            { label: "Eliminar", run: () => void remove(), danger: true, separated: true, disabled: offline, title: offlineReason },
           ]
     } />
   ) : null;
