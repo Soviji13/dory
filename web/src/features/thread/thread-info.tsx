@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect,useRef,useState } from "react";
 import { ApiError,type ThreadService,type ThreadView,type UsageWindow } from "../../api/client";
-import { useCard,useMesh,useNode,useProjects } from "../../api/queries/hooks";
+import { useBoard,useCard,useMesh,useNode,useProjects } from "../../api/queries/hooks";
 import { qk } from "../../api/queries/keys";
 import { useMigrateThread,useStopThreadService,useThreadDiff,useThreadServices } from "../../api/queries/threads";
 import { EnvIcon } from "../../components/env-icon";
@@ -90,9 +90,10 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
   const node = useNode({ staleTime: 60_000 });
   const projects = useProjects();
   const project = t.project_id ? projects.data?.find((p) => p.id === t.project_id) : undefined;
-  // The pull request is the task's: a thread does not keep its own.
   const card = useCard(t.task_id, { enabled: shown && !!t.task_id, staleTime: 30_000 });
-  const pr = card.data?.repo && card.data.pr_number ? { repo: card.data.repo, number: card.data.pr_number, title: card.data.pull?.title, state: card.data.pr_state } : undefined;
+  const standalone = useBoard("", { enabled: shown && !t.task_id, staleTime: 30_000 }, true);
+  const current = t.task_id ? card.data : standalone.data?.cards.find(c => c.id === t.id);
+  const pulls = [...(current?.pulls ?? []), ...(current?.history ?? [])].filter(p => p.thread_ids?.includes(t.id) && p.repo.includes("/"));
   const base = useDiffBase(t.id);
   const diff = useThreadDiff(t.id, base, { enabled: shown && t.local && features.git, refetchInterval: shown ? 5000 : false });
   // The environment the thread runs in, which may be a peer of this node.
@@ -275,10 +276,10 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
           </div>
           {features.git && <div>
             <div className={row}><GitBranch weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="min-w-0 flex-1 truncate font-medium">{t.branch || "Sin rama"}</span></div>
-            {pr && <Link to="/github/$owner/$repo/$kind/$number" params={{ owner: pr.repo.split("/")[0], repo: pr.repo.split("/")[1], kind: "pulls", number: String(pr.number) }} title={pr.title ?? `PR #${pr.number}`}
+            {pulls.map(pr => <Link key={pr.repo + pr.number} to="/github/$owner/$repo/$kind/$number" params={{ owner: pr.repo.split("/")[0], repo: pr.repo.split("/")[1], kind: "pulls", number: String(pr.number) }} title={pr.title ?? `PR #${pr.number}`}
               className={`${row} w-full hover:bg-slate-50 dark:hover:bg-raised`}><GitPullRequest weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="shrink-0 font-medium">#{pr.number}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-slate-500 dark:text-muted">{pr.title}</span>
-              {pr.state && <span className="shrink-0 text-xs text-slate-500 dark:text-muted">{{ open: "abierta", draft: "borrador", merged: "fusionada", closed: "cerrada" }[pr.state]}</span>}</Link>}
+              {pr.state && <span className="shrink-0 text-xs text-slate-500 dark:text-muted">{current?.history?.includes(pr) ? "Historial" : ({ open: "abierta", draft: "borrador", merged: "fusionada", closed: "cerrada" } as Record<string,string>)[pr.state] ?? "Sin estado"}</span>}</Link>)}
             {t.local && <button type="button" onClick={toggleDiff} aria-pressed={showingDiff} title={showingDiff ? "Cerrar los cambios" : "Ver los cambios al lado"}
               className={`${row} w-full text-left hover:bg-slate-50 dark:hover:bg-raised ${showingDiff ? "bg-slate-50 dark:bg-raised" : ""}`}><GitDiff weight="regular" className="size-4 shrink-0 text-slate-500" /><span className="font-medium">Cambios</span>
               {diff.data?.base && diff.data.base !== "HEAD" && <span className="min-w-0 truncate text-xs text-slate-500 dark:text-muted">contra {diff.data.base}</span>}

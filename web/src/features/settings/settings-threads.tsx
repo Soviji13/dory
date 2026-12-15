@@ -59,8 +59,8 @@ export function ThreadsSettings({ node }: SectionProps) {
         <div className="w-56 shrink-0"><Select disabled={disabled} value={threads.default_workspace || "checkout"} onChange={(v) => settings.setPath(["threads", "default_workspace"], v)} options={WORKSPACES} /></div>
         <NodeDiff settings={settings} field={["threads", "default_workspace"]} format={(v) => (v as string | undefined) || "checkout"} />
       </div>
-      <SettingRow settings={settings} field="archive_threads_on_finish" title="Archivar hilos al mergear su rama"
-        help="Cuando la pull request de la rama de un hilo se mergea (o la tarea se cierra o cancela), se archivan los hilos de esa tarea y se detienen los que estén en marcha." />
+      <SettingRow settings={settings} field="archive_threads_on_finish" title="Archivar hilos al finalizar sus PRs"
+        help="Archiva cada hilo al quedar sin PRs pendientes y con al menos una fusionada. Espera al agente y respeta los mensajes posteriores. Al restaurar el hilo comienza un nuevo ciclo." />
       <div className="space-y-2 border-t border-slate-100 pt-4 dark:border-border">
         <h3 className="text-sm font-semibold">Herramientas MCP</h3>
         <SettingRow settings={settings} field="mcp_deferred_tools" title="Cargar herramientas bajo demanda"

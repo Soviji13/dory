@@ -216,8 +216,7 @@ func serve(ctx context.Context, cfg config.Config, store *data.Store, log_ *oplo
 	if err != nil {
 		return err
 	}
-	// A task or thread that changes may finish a task: its threads are
-	// archived once the changes settle. Set when the tasks service exists.
+	// Recheck cycles after link changes and local agent state transitions.
 	var finishSoon atomic.Pointer[func()]
 	log_.OnChange = func(entity, id string) {
 		events.Changed(entity, id)
@@ -225,7 +224,7 @@ func serve(ctx context.Context, cfg config.Config, store *data.Store, log_ *oplo
 		reconciler.Changed(entity)
 		instructionsReconciler.Changed(entity)
 		notices.Changed(entity, id)
-		if f := finishSoon.Load(); f != nil && (entity == "task" || entity == "thread") {
+		if f := finishSoon.Load(); f != nil && (entity == "thread_pull" || entity == "thread") {
 			(*f)()
 		}
 	}
@@ -297,15 +296,19 @@ func serve(ctx context.Context, cfg config.Config, store *data.Store, log_ *oplo
 	srv.Projects = &app.Projects{Store: store, Settings: srv.Settings, Node: log_.Node()}
 	srv.Ideas = &app.Ideas{Store: store, Titles: rt}
 	srv.Tasks = &app.Tasks{
-		Store:   store,
-		Threads: srv.Threads,
-		Plans:   srv.Plans,
-		Node:    log_.Node(),
+		BusyServices:    func(id string) bool { return len(rt.ThreadServices(id)) > 0 },
+		ArchiveOnFinish: func() bool { return srv.Settings.Get().ArchiveThreadsOnFinish },
+		Store:           store,
+		Threads:         srv.Threads,
+		Plans:           srv.Plans,
+		Node:            log_.Node(),
 		Providers: []app.TaskProvider{
 			&app.InternalProvider{Store: store},
 			&app.GitHubProvider{Store: store, GitHub: gh, OnChanged: func() { events.Changed("board", "") }},
 		},
 	}
+	scheduleFinish := func() { srv.Tasks.FinishSoon(ctx) }
+	finishSoon.Store(&scheduleFinish)
 	srv.Plans.Tasks = srv.Tasks
 	srv.Threads.Tasks = srv.Tasks
 	if err := srv.Tasks.ArchiveImportedTasks(ctx); err != nil {
@@ -324,6 +327,7 @@ func serve(ctx context.Context, cfg config.Config, store *data.Store, log_ *oplo
 			if err := srv.Tasks.DetectThreadPullsByBranch(ctx, log_.Node()); err != nil {
 				log.Printf("detect thread pulls: %v", err)
 			}
+			srv.Tasks.FinishSoon(ctx)
 			if err := srv.Tasks.DetectIssueLinks(ctx, log_.Node()); err != nil {
 				log.Printf("detect issue links: %v", err)
 			}

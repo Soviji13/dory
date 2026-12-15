@@ -1,4 +1,4 @@
-import { ArrowSquareOut,CaretDown,CaretRight,Chats,Check,ClipboardText,DotsThree,GitBranch,GitPullRequest,GithubLogo,LinkSimple,PencilSimple,Rocket,X } from "@phosphor-icons/react";
+import { ArrowSquareOut,CaretDown,Chats,Check,ClipboardText,DotsThree,GitBranch,GitPullRequest,GithubLogo,LinkSimple,PencilSimple,Rocket,X } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link,useNavigate } from "@tanstack/react-router";
 import { Suspense,lazy,useEffect,useId,useRef,useState } from "react";
@@ -10,7 +10,7 @@ import { useArchiveTask,useDependencies,useLaunchTask,usePlans,useTaskDependency
 import { useCreateThread } from "../../api/queries/threads";
 import { ProjectIcon } from "../../components/project-icon";
 import { askConfirm } from "../../components/confirm";
-import { ModelLogo } from "../../components/model-logo";
+import { TaskWork } from "./task-work";
 import { githubRoute } from "../../components/refs";
 import { Md } from "../../components/markdown";
 import { Button,ErrorText,Input,Label,Modal,Select,iconButton } from "../../components/ui";
@@ -19,7 +19,7 @@ import { DictationField } from "../composer/dictation-field";
 import { useLaunchForm } from "../composer/launch-picker";
 import { useDictationInProgress } from "../composer/local-dictation";
 import { slot } from "./card-status";
-import { PILL,MarkReadyButton,TaskPills,ThreadDot } from "./task-card";
+import { PILL,MarkReadyButton,TaskPills } from "./task-card";
 import { type QuickLaunch } from "./task-quick-menu";
 
 // The plan editor carries tiptap: it loads only when a plan is shown.
@@ -54,6 +54,7 @@ export function TaskDetail({ id, launch: initialLaunch, onClose, layout = "modal
   const repos = useRepositories();
   const projects = useProjects();
   const [draft, setDraft] = useState<{ title: string; description: string; issue: string; pr: string; repo: string }>();
+  const [tab,setTab] = useState("Descripción");
   const planSection = useRef<HTMLDetailsElement>(null);
   const launchPopoverId = useId();
   const launchTrigger = useRef<HTMLButtonElement>(null);
@@ -92,6 +93,7 @@ export function TaskDetail({ id, launch: initialLaunch, onClose, layout = "modal
     };
   }, []);
   const openPlan = () => {
+    setTab("Plan");
     const details = planSection.current;
     if (!details) return;
     details.open = true;
@@ -182,8 +184,8 @@ export function TaskDetail({ id, launch: initialLaunch, onClose, layout = "modal
   const environment = form.nodes.find((node) => node.value === form.value.node)?.label ?? "Este nodo";
   const projectRepos = (repos.data ?? []).filter((r) => !c.project_id || r.project_id === c.project_id);
   const githubRepo = c.repo && /^[\w.-]+\/[\w.-]+$/.test(c.repo) ? `https://github.com/${c.repo}` : undefined;
-  const pullNumber = c.pull?.number ?? c.pr_number;
-  const pullRoute = githubRoute(c.pull?.url) ?? githubRoute(githubRepo && pullNumber ? `${githubRepo}/pull/${pullNumber}` : undefined);
+  const pullNumber = c.pull?.number ?? c.pr_number ?? (c.pulls.length === 1 ? c.pulls[0].number : undefined);
+  const pullRoute = githubRoute(c.pull?.url) ?? (c.pulls.length===1 ? githubRoute(`https://github.com/${c.pulls[0].repo}/pull/${c.pulls[0].number}`) : undefined) ?? githubRoute(githubRepo && pullNumber ? `${githubRepo}/pull/${pullNumber}` : undefined);
   const openLaunch = (anchor: HTMLElement | null, next: "define" | "implement") => {
     setMode(next);
     launch.reset();
@@ -203,7 +205,7 @@ export function TaskDetail({ id, launch: initialLaunch, onClose, layout = "modal
   const working = c.threads.find((t) => t.status === "working");
   const waiting = c.threads.find((t) => t.status === "waiting");
   const failed = c.threads.find((t) => t.status === "error");
-  const merged = c.pr_state === "merged";
+  const merged = c.column === "done" && c.pulls.some(p => p.state === "merged");
   const blockerTitles = c.blockers.map((b) => others.find((o) => o.id === b)?.title ?? b);
   // next is the single step the task needs now: what happens, why and the one action that moves it on.
   type Next = { tone: string; title: string; detail?: React.ReactNode; action?: React.ReactNode };
@@ -221,20 +223,23 @@ export function TaskDetail({ id, launch: initialLaunch, onClose, layout = "modal
     <Button data-launch={next} variant={variant} onClick={(e) => openLaunch(e.currentTarget, next)} disabled={disabled || !planDoc.data || launchPending}>{next === "define" ? <ClipboardText className="size-4" /> : <Rocket className="size-4" />}{label}</Button>
   );
   const prLink = pullRoute && <Link to="/github/$owner/$repo/$kind/$number" params={pullRoute} className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 dark:bg-accent dark:hover:bg-accent-hover"><GitPullRequest className="size-4" />Abrir PR</Link>;
-  const hasActivePull = (c.pulls ?? []).some((p) => p.state === "open" || p.state === "draft") || (!!pullNumber && c.pr_state !== "merged" && c.pr_state !== "closed");
+  const hasActivePull = (c.pulls ?? []).some((p) => p.state !== "merged" && p.state !== "closed") || (!!pullNumber && c.pr_state !== "merged" && c.pr_state !== "closed");
   // The pull request decides the column; stage only counts without one.
-  const doneByHand = c.column === "done" && c.stage === "done" && !pullNumber;
+  const doneByHand = c.column === "done" && c.stage === "done" && !pullNumber && !c.pulls.length;
   // An external task is closed by its provider; reopening it reopens the item.
   const closedExternal = c.source !== "internal" && (c.column === "done" || c.column === "cancelled");
   const next: Next =
     c.column === "cancelled" ? { tone: tones.idle, title: "Tarea cancelada", detail: "No se trabajará en ella salvo que la reabras.", action: <Button variant="ghost" onClick={() => stage.mutate("ready")}>Reabrir</Button> }
+    : waiting ? { tone: tones.warn, title: "Un agente necesita tu respuesta", detail: waiting.title, action: threadLink(waiting, "Responder") }
+    : failed ? { tone: tones.bad, title: "El hilo falló", detail: failed.title, action: threadLink(failed, "Ver hilo") }
+    : c.pulls.length > 1 ? {tone: c.column === "needs_you" ? tones.warn : tones.info, title: COLUMN_LABELS[c.column], detail: `${c.pulls.filter(p=>p.state==="merged").length} de ${c.pulls.length} PRs fusionadas`, action:<Button variant="ghost" onClick={()=>setTab("PRs")}>Ver PRs</Button>}
+    : c.column === "done" && !c.pulls.length && !!c.history?.length ? {tone:tones.ok,title:"Completada",detail:"Las entregas anteriores están en el historial.",action:<Button variant="ghost" onClick={()=>setTab("Historial")}>Ver historial</Button>}
     : doneByHand ? { tone: tones.ok, title: "Completada", detail: "Marcada como hecha sin pull request.", action: <Button variant="ghost" onClick={() => stage.mutate("ready")}>Reabrir</Button> }
     : merged ? { tone: tones.ok, title: "Completada", detail: `La PR #${pullNumber} está fusionada.`, action: prLink }
     : working ? { tone: tones.info, title: working.kind === "plan" ? "Un agente está planificando" : "Un agente está trabajando", detail: working.title, action: threadLink(working, "Ver hilo") }
-    : waiting ? { tone: tones.warn, title: "Un agente necesita tu respuesta", detail: waiting.title, action: threadLink(waiting, "Responder") }
-    : failed && !c.pull ? { tone: tones.bad, title: "El hilo falló", detail: "Revisa el error o lanza otro hilo.", action: threadLink(failed, "Ver hilo") }
     : c.column === "needs_you" && c.reason === "ready_to_validate" ? { tone: tones.info, title: "Lista para validar", detail: c.pull?.draft ? `La implementación terminó con la PR #${pullNumber} en borrador. Revísala y márcala como ready cuando estés conforme.` : "La implementación terminó. Revísala y márcala como hecha o abre una PR.", action: <div className="flex flex-wrap items-center gap-2">{c.pull?.draft && <MarkReadyButton pull={c.pull} />}{prLink ?? (!hasActivePull && <Button onClick={() => stage.mutate("done")}>Marcar como hecha</Button>)}</div> }
     : c.column === "needs_you" && c.reason === "pr_closed_unmerged" ? { tone: tones.warn, title: "Pull request cerrada sin fusionar", detail: "Decide si abrir otra PR, volver a inbox o cancelar la tarea.", action: prLink }
+    : !c.pull && c.pulls.length ? {tone:tones.info,title:COLUMN_LABELS[c.column],detail:`PR #${pullNumber}`,action:prLink}
     : c.pull ? { tone: c.pull.ci === "FAILURE" || c.pull.ci === "ERROR" || c.pull.mergeable === "CONFLICTING" ? tones.bad : c.pull.draft ? tones.info : tones.ok, title: `PR #${pullNumber}: ${slot(c).label}`, detail: c.pull.draft ? "La PR sigue en borrador hasta que la marques como lista." : undefined, action: prLink }
     : reviewPlan ? { tone: tones.warn, title: `Revisa y acepta el plan${planDoc.data?.revision ? ` V${planDoc.data.revision}` : ""}`, detail: "Hasta aceptarlo no se puede implementar.", action: <Button onClick={openPlan}><ClipboardText className="size-4" />Revisar plan</Button> }
     : !planAccepted ? { tone: tones.idle, title: "Define el plan o implementa directamente", detail: c.blockers.length ? `El plan es opcional. Para implementar, termina antes: ${blockerTitles.join(", ")}.` : c.description.trim() ? "Se recomienda un plan para tareas complejas; si es sencilla, mándala a implementar." : "Añade una descripción para que el agente sepa qué hacer.", action: <div className="flex flex-wrap gap-2">{launchButton("Implementar directamente", "implement", c.blockers.length > 0, "ghost")}{launchButton("Definir plan", "define")}</div> }
@@ -243,12 +248,12 @@ export function TaskDetail({ id, launch: initialLaunch, onClose, layout = "modal
   // steps shows where the task is in its path: description, plan, implementation and pull request.
   const steps: { label: string; state: "done" | "now" | "todo" }[] = [
     { label: "Descripción", state: c.description.trim() ? "done" : "now" },
-    { label: hasPlanContent || planAccepted ? "Plan" : "Plan (opcional)", state: planAccepted || c.pull || working ? "done" : hasPlanContent ? "now" : c.description.trim() ? "now" : "todo" },
-    { label: "Implementación", state: c.pull ? "done" : planAccepted || working ? "now" : "todo" },
-    { label: "PR", state: merged ? "done" : c.pull ? "now" : "todo" },
+    { label: hasPlanContent || planAccepted ? "Plan" : "Plan (opcional)", state: planAccepted || c.pulls.length || working ? "done" : hasPlanContent ? "now" : c.description.trim() ? "now" : "todo" },
+    { label: "Implementación", state: c.pulls.length ? "done" : planAccepted || working ? "now" : "todo" },
+    { label: "PR", state: merged ? "done" : c.pulls.length ? "now" : "todo" },
   ];
   const heading = "mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-muted";
-  const row = "flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-sm hover:bg-slate-100 dark:hover:bg-raised";
+  const total = c.threads.length + (c.archived_threads?.length ?? 0);
   const menuItem = "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-raised";
   return (
     frame(c.title, <>
@@ -344,8 +349,15 @@ export function TaskDetail({ id, launch: initialLaunch, onClose, layout = "modal
       </div>
 
       <div className={`grid items-start gap-6 ${side ? "" : "md:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]"}`}>
-        <div className="min-w-0 space-y-6">
-          <section>
+        <div className="min-w-0 space-y-4">
+          <nav aria-label="Detalle de tarea" className="flex flex-wrap items-center gap-x-4 border-b border-slate-200 text-sm dark:border-border">
+            {["Descripción","Plan","Hilos","PRs","Historial"].map(name=><button type="button" key={name} aria-pressed={tab===name}
+              className="border-b-2 border-transparent py-2 text-slate-500 hover:text-slate-900 aria-pressed:border-current aria-pressed:font-medium aria-pressed:text-slate-900 dark:text-muted dark:hover:text-white dark:aria-pressed:text-white"
+              onClick={()=>setTab(name)}>{name}{name==="Hilos" ? " · "+total : name==="PRs" ? " · "+c.pulls.length : ""}</button>)}
+          </nav>
+          {tab==="Hilos" && launchButton("Abrir otro hilo","implement",launchBlocked,"ghost")}
+          {["Hilos","PRs","Historial"].includes(tab) && <TaskWork c={c} tab={tab} />}
+          <section hidden={tab!=="Descripción"}>
             <div className="flex items-center">
               <h3 className={heading}>{editing ? "Editar tarea" : "Descripción"}</h3>
               {!editing && <button type="button" onClick={() => setEditing(true)} className="mb-2 ml-auto inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-muted dark:hover:text-white"><PencilSimple className="size-3.5" />Editar</button>}
@@ -370,7 +382,7 @@ export function TaskDetail({ id, launch: initialLaunch, onClose, layout = "modal
             )}
           </section>
 
-          <details ref={planSection} open={reviewPlan} hidden={!!planDoc.data && !hasPlanContent && !planAccepted} className="group overflow-hidden rounded-xl border border-slate-200 dark:border-border">
+          <details ref={planSection} open={tab==="Plan"} hidden={tab!=="Plan"} className="group overflow-hidden rounded-xl border border-slate-200 dark:border-border">
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-raised">
               <span className="inline-flex items-center gap-2">
                 <ClipboardText className="size-4" />Plan
@@ -412,20 +424,6 @@ export function TaskDetail({ id, launch: initialLaunch, onClose, layout = "modal
             <ErrorText error={dep.error ?? deps.error ?? board.error} />
           </section>
 
-          <section>
-            <h3 className={heading}><Chats className="size-4" />Hilos</h3>
-            {!c.threads.length && <p className="px-2 text-sm text-slate-500 dark:text-muted">Aún no hay hilos. Se crean al definir el plan o implementar.</p>}
-            {c.threads.map((t) => (
-              <Link key={t.id} to="/threads/$threadId" params={{ threadId: t.id }} className={`${row} gap-3`}>
-                <ThreadDot t={t} />
-                <span className="min-w-0 flex-1 truncate" title={t.title}>{t.title || "Hilo"}</span>
-                <span role="img" aria-label={t.provider} title={t.provider} className="shrink-0">
-                  <ModelLogo driver={t.provider} compact />
-                </span>
-                <CaretRight aria-hidden="true" className="size-3 shrink-0 text-slate-500" />
-              </Link>
-            ))}
-          </section>
         </aside>
       </div>
     </>)

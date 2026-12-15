@@ -8,6 +8,7 @@ import (
 
 	"github.com/migueel15/dory/internal/data"
 	"github.com/migueel15/dory/internal/domain/board"
+	"github.com/migueel15/dory/internal/domain/cycle"
 	"github.com/migueel15/dory/internal/github"
 	"github.com/migueel15/dory/internal/notify"
 )
@@ -20,6 +21,7 @@ type Tasks struct {
 	Node            string
 	Providers       []TaskProvider
 	ArchiveOnFinish func() bool
+	BusyServices    func(string) bool
 	GitHub          interface {
 		Configured(context.Context) bool
 		PullState(context.Context, string, *int64, string) (github.PullStatus, error)
@@ -38,7 +40,7 @@ type CardPull struct {
 	Number         int      `json:"number"`
 	Title          string   `json:"title,omitempty"`
 	URL            string   `json:"url,omitempty"`
-	State          string   `json:"state"` // draft | open | merged | closed
+	State          string   `json:"state"` // draft | open | merged | closed | unknown
 	CI             string   `json:"ci,omitempty"`
 	CIPending      int      `json:"ci_pending,omitempty"`
 	CIFailed       int      `json:"ci_failed,omitempty"`
@@ -52,6 +54,9 @@ type CardPull struct {
 
 // Card is the wire representation of a task with its derived board state.
 type Card struct {
+	ArchivedThreads []data.Thread `json:"archived_threads,omitempty"`
+	History         []CardPull    `json:"history,omitempty"`
+	ParentTitle     string        `json:"parent_title,omitempty"`
 	data.Task
 	// Adopted says a Dory task holds the card; an external item that is not
 	// adopted shows from this node's cache and becomes a task on its first write.
@@ -150,7 +155,7 @@ func (a *Tasks) BoardMulti(ctx context.Context, filter TaskFilter) ([]Card, erro
 		}
 		unified = append(unified, list...)
 	}
-	cards, err := a.cardsFromUnified(ctx, unified)
+	cards, err := a.projectCards(ctx, unified, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -189,18 +194,51 @@ func (a *Tasks) cards(ctx context.Context, tasks []data.Task) ([]Card, error) {
 }
 
 func (a *Tasks) cardsFromUnified(ctx context.Context, unified []UnifiedTask) ([]Card, error) {
+	return a.projectCards(ctx, unified, TaskFilter{})
+}
+
+func (a *Tasks) projectCards(ctx context.Context, unified []UnifiedTask, filter TaskFilter) ([]Card, error) {
 	cards := make([]Card, 0, len(unified))
-	if len(unified) == 0 {
+	if len(unified) == 0 && !filter.ByThread {
 		return cards, nil
 	}
-	threads, err := a.Store.Threads().ListAll(ctx, data.Filter{})
+	threads, err := a.Store.Threads().ListAll(ctx, data.Filter{IncludeArchived: !filter.ByThread})
 	if err != nil {
 		return nil, err
 	}
 	byTask := map[string][]data.Thread{}
-	for _, t := range threads {
-		if t.TaskID != nil {
-			byTask[*t.TaskID] = append(byTask[*t.TaskID], t)
+	archived := map[string][]data.Thread{}
+	parents := map[string]string{}
+	if filter.ByThread {
+		tasks := map[string]UnifiedTask{}
+		for _, u := range unified {
+			tasks[u.ID] = u
+		}
+		unified = nil
+		for _, th := range threads {
+			if filter.ProjectID != "" && (th.ProjectID == nil || *th.ProjectID != filter.ProjectID) {
+				continue
+			}
+			u := UnifiedTask{ID: th.ID, Title: th.Title, Source: "internal", ProjectID: th.ProjectID, CreatedAt: th.CreatedAt, UpdatedAt: th.UpdatedAt}
+			if th.TaskID != nil {
+				if parent, ok := tasks[*th.TaskID]; ok {
+					parents[th.ID] = parent.Title
+					u.Source = parent.Source
+					u.Repo = parent.Repo
+				}
+			}
+			unified = append(unified, u)
+			byTask[th.ID] = []data.Thread{th}
+		}
+	} else {
+		for _, t := range threads {
+			if t.TaskID != nil {
+				if t.ArchivedAt != nil {
+					archived[*t.TaskID] = append(archived[*t.TaskID], t)
+					continue
+				}
+				byTask[*t.TaskID] = append(byTask[*t.TaskID], t)
+			}
 		}
 	}
 	threadPulls, err := a.Store.ThreadPulls().ListAll(ctx, data.Filter{})
@@ -247,6 +285,7 @@ func (a *Tasks) cardsFromUnified(ctx context.Context, unified []UnifiedTask) ([]
 			Title:        u.Title,
 			Description:  u.Description,
 			Stage:        u.Stage,
+			IssueNumber:  u.legacyIssue,
 			Branch:       u.legacyBranch,
 			PRNumber:     u.legacyPRNumber,
 			Position:     u.Position,
@@ -258,23 +297,25 @@ func (a *Tasks) cardsFromUnified(ctx context.Context, unified []UnifiedTask) ([]
 			repo = taskRepo(t, names)
 		}
 		c := Card{
-			Task:          t,
-			Adopted:       u.Adopted,
-			Repo:          repo,
-			URL:           u.URL,
-			ExternalState: u.State,
-			StateReason:   u.StateReason,
-			Author:        u.Author,
-			Assignees:     u.Assignees,
-			Labels:        u.Labels,
-			LabelColors:   u.LabelColors,
-			Milestone:     u.Milestone,
-			Comments:      u.Comments,
-			Threads:       byTask[u.ID],
-			Pulls:         []CardPull{},
-			HasPlan:       withPlan[u.ID],
-			PlanAccepted:  planAccepted[u.ID],
-			Blockers:      []string{},
+			Task:            t,
+			Adopted:         u.Adopted,
+			Repo:            repo,
+			URL:             u.URL,
+			ExternalState:   u.State,
+			StateReason:     u.StateReason,
+			Author:          u.Author,
+			Assignees:       u.Assignees,
+			Labels:          u.Labels,
+			LabelColors:     u.LabelColors,
+			Milestone:       u.Milestone,
+			Comments:        u.Comments,
+			Threads:         byTask[u.ID],
+			ArchivedThreads: archived[u.ID],
+			ParentTitle:     parents[u.ID],
+			Pulls:           []CardPull{},
+			HasPlan:         withPlan[u.ID],
+			PlanAccepted:    planAccepted[u.ID],
+			Blockers:        []string{},
 		}
 		if c.Threads == nil {
 			c.Threads = []data.Thread{}
@@ -287,7 +328,10 @@ func (a *Tasks) cardsFromUnified(ctx context.Context, unified []UnifiedTask) ([]
 		}
 		prIndex := map[prKey]int{}
 		addPR := func(rName, repoID string, num int, threadID string, external bool) {
-			k := prKey{repo: rName, number: num}
+			k := prKey{repo: pullNumberKey(rName, int64(num)).repo, number: num}
+			if rName == "" {
+				k.repo = repoID
+			}
 			if idx, ok := prIndex[k]; ok {
 				if threadID != "" {
 					c.Pulls[idx].ThreadIDs = append(c.Pulls[idx].ThreadIDs, threadID)
@@ -299,7 +343,7 @@ func (a *Tasks) cardsFromUnified(ctx context.Context, unified []UnifiedTask) ([]
 				Repo:         rName,
 				RepositoryID: repoID,
 				Number:       num,
-				State:        "open",
+				State:        "unknown",
 				External:     external,
 			}
 			if threadID != "" {
@@ -335,16 +379,29 @@ func (a *Tasks) cardsFromUnified(ctx context.Context, unified []UnifiedTask) ([]
 		}
 
 		threadSummaries := make([]board.ThreadSummary, 0, len(c.Threads))
-		for _, th := range c.Threads {
-			threadSummaries = append(threadSummaries, board.ThreadSummary{
-				Status: th.Status,
-				Kind:   th.Kind,
-				Unread: th.Unread,
-			})
+		for _, th := range append(append([]data.Thread{}, c.Threads...), c.ArchivedThreads...) {
+			if th.ArchivedAt == nil {
+				threadSummaries = append(threadSummaries, board.ThreadSummary{
+					Status: th.Status,
+					Kind:   th.Kind,
+					Unread: th.Unread,
+				})
+			}
 			for _, tp := range tpByThread[th.ID] {
 				rName := names[tp.RepositoryID]
 				if rName == "" {
 					rName = repo
+				}
+				p := pulls[pullNumberKey(rName, tp.Number)]
+				if !cycle.Current(th.CycleStartedAt, tp.CreatedAt, p.finished) {
+					if !filter.ByThread {
+						state := p.state
+						if state == "" {
+							state = "unknown"
+						}
+						c.History = append(c.History, CardPull{Repo: rName, RepositoryID: tp.RepositoryID, Number: int(tp.Number), State: state, ThreadIDs: []string{th.ID}})
+					}
+					continue
 				}
 				addPR(rName, tp.RepositoryID, int(tp.Number), th.ID, false)
 			}
@@ -358,7 +415,7 @@ func (a *Tasks) cardsFromUnified(ctx context.Context, unified []UnifiedTask) ([]
 		}
 
 		// Legacy fallback if task still has pr_number/branch in task_pulls
-		if len(c.Pulls) == 0 {
+		if len(c.Pulls) == 0 && len(c.History) == 0 && !filter.ByThread {
 			if key, ok := taskPullKey(c.Repo, t); ok {
 				p := pulls[key]
 				if p.number > 0 {
@@ -375,7 +432,19 @@ func (a *Tasks) cardsFromUnified(ctx context.Context, unified []UnifiedTask) ([]
 				}
 			}
 		}
-		if len(c.Pulls) > 0 && c.PRState == "" {
+		if len(c.Pulls) == 0 && len(c.History) > 0 {
+			c.PRNumber = nil
+		}
+		if len(c.Pulls) == 1 {
+			n := int64(c.Pulls[0].Number)
+			c.PRNumber = &n
+		}
+		if len(c.Pulls) > 1 {
+			c.Pull = nil
+			c.PRNumber = nil
+			c.PRState = ""
+		}
+		if len(c.Pulls) == 1 && c.PRState == "" && c.Pulls[0].State != "unknown" {
 			c.PRState = c.Pulls[0].State
 		}
 
@@ -394,8 +463,26 @@ func (a *Tasks) cardsFromUnified(ctx context.Context, unified []UnifiedTask) ([]
 			})
 		}
 
+		// A restored thread has no pending work until a new PR or turn arrives.
+		if len(summaries) == 0 && !filter.ByThread && len(c.History) > 0 {
+			for _, th := range c.Threads {
+				if th.CycleStartedAt == nil {
+					continue
+				}
+				for _, p := range c.History {
+					if p.State == "merged" && p.ThreadIDs[0] == th.ID {
+						summaries = append(summaries, board.PullSummary{State: "merged"})
+						break
+					}
+				}
+			}
+		}
+		source := u.Source
+		if filter.ByThread {
+			source = "internal"
+		}
 		res := board.Evaluate(board.CardInput{
-			Source:         u.Source,
+			Source:         source,
 			Stage:          u.Stage,
 			ExternalState:  u.State,
 			ExternalReason: u.StateReason,

@@ -15,6 +15,20 @@ import { slot } from "./card-status";
 
 const MOBILE_PAGE = 5;
 
+export function PullSummary({ c }: { c: Card }) {
+  const count = (state: string) => c.pulls.filter(p => p.state === state).length;
+  return <div className="min-w-0 flex-1 basis-full space-y-1.5 text-xs tabular-nums text-slate-600 dark:text-muted">
+    <div className="flex flex-wrap gap-x-2">
+      <strong className="text-slate-900 dark:text-text">{c.pulls.length} PRs</strong>
+      {(["merged", "open", "draft", "closed", "unknown"] as const).map((state, index) => count(state) > 0 &&
+        <span key={state}>{count(state)} {["fusionadas","abiertas","en borrador","cerradas","sin estado"][index]}</span>)}
+    </div>
+    <div className="flex h-1 overflow-hidden rounded-full bg-slate-200 dark:bg-border" aria-hidden>
+      {["merged","open","draft"].map((state, i) => <span key={state} className={["bg-purple-500","bg-emerald-500","bg-slate-400"][i]} style={{width: count(state) / c.pulls.length * 100 + "%"}} />)}
+    </div>
+  </div>;
+}
+
 // ColumnCards shows the cards that fit in the visible height on desktop, and pages by 5 cards on mobile.
 // On desktop it measures the real height of each card in a hidden copy, so cards with less content leave room for more.
 export function ColumnCards({ list, all, onExpand, card }: { list: Card[]; all: boolean; onExpand: () => void; card: (c: Card) => React.ReactNode }) {
@@ -75,7 +89,7 @@ export function ColumnCards({ list, all, onExpand, card }: { list: Card[]; all: 
 }
 
 // MergeButton merges the card's pull request using the repository's allowed merge method, asking for a second click first.
-export function MergeButton({ c, pull }: { c: Card; pull: Pull }) {
+export function MergeButton({ pull }: { c?: Card; pull: Pick<Pull,"repo" | "number"> }) {
   const qc = useQueryClient();
   const merge = useGithubAct<void>(pull.repo, "pulls", pull.number, () => ({ type: "merge" }), {
     onSettled: () => qc.invalidateQueries({ queryKey: qk.board() }),
@@ -91,7 +105,7 @@ export function MergeButton({ c, pull }: { c: Card; pull: Pull }) {
 }
 
 // MarkReadyButton marks a draft pull request ready for review, asking for a second click first.
-export function MarkReadyButton({ pull }: { pull: Pull }) {
+export function MarkReadyButton({ pull }: { pull: Pick<Pull,"repo" | "number"> }) {
   const qc = useQueryClient();
   const ready = useGithubAct<void>(pull.repo, "pulls", pull.number, () => ({ type: "ready" }), {
     onSettled: () => qc.invalidateQueries({ queryKey: qk.board() }),
@@ -233,6 +247,7 @@ const NEEDS_YOU_REASON: Record<string, string> = {
   merge_conflicts: "Conflictos de merge",
   changes_requested: "Cambios pedidos",
   pr_closed_unmerged: "PR cerrada sin mergear",
+  unknown_pull: "Estado de PR pendiente",
   issue_open_pulls_merged: "Issue abierta con PRs mergeadas",
 };
 
@@ -265,7 +280,7 @@ export function TaskPills({ c }: { c: Card }) {
   return (
     <>
       {issueNum && <RefPill repo={repo} kind="issues" number={issueNum} state={issueState} title={c.source === "github" && issueNum === c.number ? c.title : undefined} />}
-      {pulls.length > 0 ? (
+      {pulls.length > 1 ? <PullSummary c={c} /> : pulls.length > 0 ? (
         pulls.map((p) => <RefPill key={`${p.repo}#${p.number}`} repo={p.repo || repo} kind="pulls" number={p.number} state={pullState(p.state, p.ci, p.mergeable || full(p.number, p.repo)?.mergeable)} title={p.title || full(p.number, p.repo)?.title} />)
       ) : number ? (
         <RefPill repo={repo} kind="pulls" number={number} state={pullState(c.pr_state ?? (c.pull?.draft ? "draft" : undefined), full(number)?.ci, full(number)?.mergeable)} title={full(number)?.title} />
@@ -276,7 +291,7 @@ export function TaskPills({ c }: { c: Card }) {
 }
 
 // TaskCard has the height its content needs. Every row is separated by the same gap, and the footer divider uses the card's border color.
-export const TaskCard = memo(function TaskCard({ c, onOpen, onDrag, onMenu }: { c: Card; onOpen: (c: Card) => void; onDrag: (c: Card) => void; onMenu: (c: Card, x: number, y: number) => void }) {
+export const TaskCard = memo(function TaskCard({ c, byThread, onOpen, onDrag, onMenu }: { c: Card; byThread?: boolean; onOpen: (c: Card) => void; onDrag: (c: Card) => void; onMenu: (c: Card, x: number, y: number) => void }) {
   const s = slot(c);
   const st = status(c);
   const project = useProjects({ staleTime: 60_000 }).data?.find((p) => p.id === c.project_id);
@@ -287,10 +302,10 @@ export const TaskCard = memo(function TaskCard({ c, onOpen, onDrag, onMenu }: { 
   const markReady = c.column === "needs_you" && c.reason === "ready_to_validate" && !!c.pull?.draft;
   const failed = c.threads.some((t) => t.status === "error") || c.pull?.ci === "FAILURE" || c.pull?.ci === "ERROR" || c.pull?.mergeable === "CONFLICTING" || (c.pulls ?? []).some((p) => (p.state === "open" || p.state === "draft") && (p.ci === "FAILURE" || p.ci === "ERROR" || (p.ci_failed ?? 0) > 0 || p.mergeable === "CONFLICTING"));
   const reasonText = c.column === "needs_you" && c.reason ? NEEDS_YOU_REASON[c.reason] : undefined;
-  const footText = working ? (planning ? (activity ? `Planificando · ${activity}` : "Planificando") : activity ?? st.text) : reasonText ?? st.text;
+  const footText = reasonText ?? (working ? (planning ? (activity ? `Planificando · ${activity}` : "Planificando") : activity ?? st.text) : st.text);
   return (
-    <div draggable onDragStart={() => onDrag(c)} onClick={() => onOpen(c)} onContextMenu={(e) => { e.preventDefault(); onMenu(c, e.clientX, e.clientY); }}
-      className={`flex shrink-0 cursor-grab flex-col overflow-hidden rounded-lg border bg-white text-sm shadow-sm dark:bg-raised dark:shadow-black/40 ${failed ? "border-red-400 dark:border-red-500/60" : "border-slate-300 dark:border-white/10"}`}>
+    <div draggable={!byThread} onDragStart={() => onDrag(c)} onClick={() => onOpen(c)} onContextMenu={(e) => { if (byThread) return; e.preventDefault(); onMenu(c, e.clientX, e.clientY); }}
+      className={`flex shrink-0 ${byThread ? "cursor-pointer" : "cursor-grab"} flex-col overflow-hidden rounded-lg border bg-white text-sm shadow-sm dark:bg-raised dark:shadow-black/40 ${failed ? "border-red-400 dark:border-red-500/60" : "border-slate-300 dark:border-white/10"}`}>
       <div className="flex flex-col gap-2 p-2.5">
         <div className="flex items-start gap-2">
           <span className="mt-0.5 grid size-4 shrink-0 place-items-center" title={s.label} aria-label={s.label}>{s.icon}</span>
@@ -317,7 +332,14 @@ export const TaskCard = memo(function TaskCard({ c, onOpen, onDrag, onMenu }: { 
             {c.pull && <Reviewers pull={c.pull} />}
           </div>
         )}
-        {c.threads.length > 0 && <ThreadRow threads={c.threads} />}
+        {byThread ? <span className="truncate text-xs text-slate-500 dark:text-muted">{c.parent_title || "Sin tarea"} · {c.threads[0]?.provider}</span>
+          : c.threads.length + (c.archived_threads?.length ?? 0) > 1 ?
+            <div className="flex flex-wrap gap-x-2 text-xs text-slate-500 dark:text-muted">
+              <strong>{c.threads.length + (c.archived_threads?.length ?? 0)} hilos</strong>
+              {working && <span>{c.threads.filter(t => t.status === "working").length} trabajando</span>}
+              {c.threads.some(t => ["waiting","error"].includes(t.status)) && <span className="text-orange-600">{c.threads.filter(t => ["waiting","error"].includes(t.status)).length} requieren atención</span>}
+              {!!c.archived_threads?.length && <span>{c.archived_threads.length} archivados</span>}
+            </div> : c.threads.length > 0 && <ThreadRow threads={c.threads} />}
       </div>
       <div className={`flex shrink-0 items-center gap-2 border-t border-slate-300 px-2.5 text-xs dark:border-white/10 ${merge || markReady ? "py-2.5" : "py-2"}`}>
         <span key={footText} className={`notif-in inline-flex min-w-0 flex-1 items-center gap-1.5 font-medium ${st.cls}`} title={footText}>{st.busy && !working && <CircleNotch aria-hidden="true" className="size-3 shrink-0 animate-spin" />}<span className="truncate">{footText}</span></span>

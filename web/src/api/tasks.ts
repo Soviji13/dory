@@ -13,7 +13,7 @@ export const tasksApi = {
     form.append("file", file);
     return upload<Attachment>(`/tasks/${id}/attachments`, form);
   },
-  board: (project?: string) => get<{ columns: Column[]; cards: Card[] }>(`/board${project ? `?project=${project}` : ""}`),
+  board: (project?: string, threads = false) => get<{ columns: Column[]; cards: Card[] }>(`/board?project=${encodeURIComponent(project ?? "")}&view=${threads ? "threads" : "tasks"}`),
   card: (id: string) => get<Card>(`/tasks/${id}/card`),
   dependencies: (id: string) => get<Dependency[]>(`/tasks/${id}/dependencies`),
   addDependency: (id: string, dep: string) => put<Dependency>(`/tasks/${id}/dependencies/${dep}`),

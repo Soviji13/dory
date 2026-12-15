@@ -44,12 +44,14 @@ type UnifiedTask struct {
 	CreatedAt      string            `json:"created_at"`
 	UpdatedAt      string            `json:"updated_at"`
 	ClosedAt       string            `json:"closed_at,omitempty"`
+	legacyIssue    *int64
 	legacyBranch   string
 	legacyPRNumber *int64
 }
 
 // TaskFilter filters UnifiedTasks across providers.
 type TaskFilter struct {
+	ByThread  bool
 	ProjectID string
 	Source    string // "" | internal | github
 	Scope     string // "" | all | mine | mine_or_unassigned
@@ -204,6 +206,7 @@ func internalToUnified(t data.Task) UnifiedTask {
 		Position:       t.Position,
 		CreatedAt:      t.CreatedAt,
 		UpdatedAt:      t.UpdatedAt,
+		legacyIssue:    t.IssueNumber,
 		legacyBranch:   t.Branch,
 		legacyPRNumber: t.PRNumber,
 	}
@@ -764,6 +767,7 @@ func (a *Tasks) DetectIssueLinks(ctx context.Context, nodeID string) error {
 		FROM external_tasks_cache c, json_each(c.closing_prs) j
 		JOIN thread_pulls tp ON tp.repository_id = c.repository_id AND tp.number = j.value AND tp.archived_at IS NULL
 		JOIN threads th ON th.id = tp.thread_id AND th.archived_at IS NULL AND th.node_id = ?
+ AND (th.cycle_started_at IS NULL OR julianday(tp.created_at)>julianday(th.cycle_started_at))
 		JOIN tasks t ON t.id = th.task_id AND t.archived_at IS NULL AND t.source = 'internal'
 		WHERE c.source = 'github' AND NOT EXISTS (
 			SELECT 1 FROM tasks o WHERE o.source = c.source AND o.external_id = c.external_id AND o.archived_at IS NULL)`, nodeID)
@@ -850,7 +854,7 @@ func (a *Tasks) DetectThreadPullsByBranch(ctx context.Context, nodeID string) er
 		number int64
 	}
 	byHead := map[string][]prMatch{}
-	rows, err := a.Store.LocalDB().QueryContext(ctx, `SELECT repo, number, head_ref FROM task_pulls WHERE head_ref != '' AND number IS NOT NULL`)
+	rows, err := a.Store.LocalDB().QueryContext(ctx, `SELECT repo, number, head_ref FROM task_pulls WHERE head_ref != '' AND number IS NOT NULL AND state IN ('open','draft')`)
 	if err != nil {
 		return err
 	}
@@ -866,12 +870,12 @@ func (a *Tasks) DetectThreadPullsByBranch(ctx context.Context, nodeID string) er
 	rows.Close()
 
 	for _, th := range threads {
-		if th.TaskID == nil || th.Branch == "" {
+		if th.ProjectID == nil || th.Branch == "" {
 			continue
 		}
 		matches := byHead[th.Branch]
 		for _, m := range matches {
-			if r, ok := repoByID[m.repoID]; ok && r.DefaultBranch == th.Branch {
+			if r, ok := repoByID[m.repoID]; !ok || r.ProjectID != *th.ProjectID || r.DefaultBranch == th.Branch {
 				continue
 			}
 			key := fmt.Sprintf("%s/%s/%d", th.ID, m.repoID, m.number)

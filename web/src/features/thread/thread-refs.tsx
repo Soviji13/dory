@@ -1,6 +1,5 @@
 import { CheckCircle,CircleDashed,GitMerge,GitPullRequest,RadioButton,XCircle,type Icon } from "@phosphor-icons/react";
 import { useEffect,useRef,useState } from "react";
-import { type Card } from "../../api/client";
 import { useGithubDetail,useGithubOverview } from "../../api/queries/github";
 import { useBoard } from "../../api/queries/hooks";
 import { HoverCard } from "../../components/tooltip";
@@ -20,37 +19,29 @@ const LOOK: Record<string, { icon: Icon; tone: string; label: string }> = {
 };
 const look = (r: GhRef) => LOOK[`${r.kind}:${r.state}`] ?? { icon: CircleDashed, tone: "text-slate-400", label: "Desconocido" };
 
-// useThreadRefs maps each task to its pull request and issue, with the state
-// from the board and titles from the open GitHub items (closed ones may lack it).
+// A task shares its issue. Each thread only shows PRs from its own cycle.
 export function useThreadRefs() {
   const board = useBoard("", { refetchInterval: 30_000 });
+  const threads = useBoard("", { refetchInterval: 30_000 }, true);
   const gh = useGithubOverview({ staleTime: 60_000, retry: false });
-  const byTask = new Map<string, GhRef[]>();
-  for (const c of board.data?.cards ?? []) {
-    const refs: GhRef[] = [];
-    if (c.pr_number) refs.push(pullRef(c));
-    if (c.issue_number) {
-      const open = gh.data?.issues.find((i) => i.number === c.issue_number && (!c.repo || i.repo === c.repo));
-      refs.push({
-        kind: "issue",
-        number: c.issue_number,
-        repo: c.repo,
-        title: open?.title ?? "",
-        state: open ? "open" : gh.data ? "closed" : "",
-      });
+  const byThread = new Map<string, GhRef[]>();
+  const issues = new Map<string, GhRef>();
+  for (const c of [...(board.data?.cards ?? []), ...(threads.data?.cards ?? [])]) {
+    const number = c.issue_number ?? (c.source === "github" ? c.number : null);
+    if (number) {
+      const open = gh.data?.issues.find(i => i.number === number && (!c.repo || i.repo === c.repo));
+      issues.set(c.id, {kind:"issue", number, repo:c.repo, title:open?.title ?? c.title, state:c.external_state ?? (open ? "open" : gh.data ? "closed" : "")});
     }
-    if (refs.length) byTask.set(c.id, refs);
+    for (const p of c.pulls) for (const id of p.thread_ids ?? []) {
+      const refs = byThread.get(id) ?? [];
+      if (!refs.some(r => r.repo === p.repo && r.number === p.number)) refs.push({kind:"pull", number:p.number, repo:p.repo, title:p.title ?? "", state:p.state});
+      byThread.set(id, refs);
+    }
   }
-  return (taskId: string | null) => (taskId ? byTask.get(taskId) ?? [] : []);
-}
-
-function pullRef(c: Card): GhRef {
-  return {
-    kind: "pull",
-    number: c.pr_number!,
-    repo: c.pull?.repo || c.repo,
-    title: c.pull?.title ?? "",
-    state: c.pr_state ?? (c.pull ? (c.pull.draft ? "draft" : "open") : ""),
+  return (id: string, taskId: string | null) => {
+    const issue = taskId && issues.get(taskId);
+    const refs = byThread.get(id) ?? [];
+    return issue ? [...refs,issue] : refs;
   };
 }
 

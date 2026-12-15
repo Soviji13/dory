@@ -32,15 +32,17 @@ func TestEvaluate(t *testing.T) {
 			wantCol: Working,
 		},
 		{
-			name: "working thread overrides CI failure on open PR",
+			name: "CI failure needs attention while a thread works",
 			in: CardInput{
 				Source:  "internal",
 				Threads: []ThreadSummary{{Status: "working", Kind: "implement"}},
 				Pulls:   []PullSummary{{Number: 1, State: "open", CI: "FAILURE"}},
 			},
-			wantCol: Working,
+			wantCol: NeedsYou, wantReason: "ci_failed",
 		},
 		{
+			name: "waiting thread takes priority over working sibling", in: CardInput{Source: "internal", Threads: []ThreadSummary{{Status: "working"}, {Status: "waiting"}}}, wantCol: NeedsYou, wantReason: "waiting_thread",
+		}, {
 			name:       "waiting thread moves to needs_you",
 			in:         CardInput{Source: "internal", Threads: []ThreadSummary{{Status: "waiting", Kind: "implement"}}},
 			wantCol:    NeedsYou,

@@ -96,6 +96,12 @@ func (s *Threads) Archive(ctx context.Context, id string, opts ArchiveOptions) e
 	if err := s.Store.ArchiveThread(ctx, id); err != nil {
 		return err
 	}
+	s.afterArchive(ctx, id, opts)
+	return nil
+}
+
+// afterArchive is shared by manual and conditional, idle-only archival.
+func (s *Threads) afterArchive(ctx context.Context, id string, opts ArchiveOptions) {
 	removeWorktree := !opts.KeepWorktree && (opts.ForceRemoveWorktree || s.Settings.ThreadSettings().RemoveWorktreeOnArchive)
 	forceRemove := opts.ForceRemoveWorktree
 	bg := context.WithoutCancel(ctx)
@@ -108,7 +114,6 @@ func (s *Threads) Archive(ctx context.Context, id string, opts ArchiveOptions) e
 			}
 		}
 	}()
-	return nil
 }
 
 // Delete permanently removes a thread (and its subagents) from the database

@@ -181,6 +181,7 @@ type Thread struct {
 	ReadAt         *string `json:"read_at"`
 	LastActivityAt *string `json:"last_activity_at"`
 	SnoozedUntil   *string `json:"snoozed_until"`
+	CycleStartedAt *string `json:"cycle_started_at,omitempty"`
 	SettledAt      *string `json:"settled_at"`
 	CreatedAt      string  `json:"created_at"`
 	UpdatedAt      string  `json:"updated_at"`

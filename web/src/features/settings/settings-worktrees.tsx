@@ -140,7 +140,7 @@ export function WorktreesSettings({ node }: SectionProps) {
         settings={settings}
         field={["worktrees", "remove_on_merge"]}
         title="Eliminar el worktree al mergear su rama"
-        help="Cuando la pull request de la tarea del hilo se mergea, se borra su worktree si está limpio y ningún otro hilo activo lo usa."
+        help="Al terminar las PRs del ciclo con al menos una fusionada, se elimina el worktree limpio si ningún otro hilo activo lo usa."
       />
 
       <ErrorText error={settings.error} />

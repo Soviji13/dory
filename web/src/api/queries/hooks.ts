@@ -47,8 +47,8 @@ export function useNodeProviders<S = Of<typeof api.nodeProviders>>(node: string,
 }
 export const usePairedDevices = (o?: Opts<Of<typeof api.devices>>) =>
   useQuery({ queryKey: qk.devices(), queryFn: api.devices, ...o });
-export const useBoard = (project = "", o?: Opts<Of<typeof api.board>>) =>
-  useQuery({ queryKey: qk.board(project), queryFn: () => api.board(project || undefined), ...o });
+export const useBoard = (project = "", o?: Opts<Of<typeof api.board>>, threads = false) =>
+  useQuery({ queryKey: threads ? [...qk.board(project), "threads"] : qk.board(project), queryFn: () => api.board(project || undefined, threads), ...o });
 export const useCard = (id: string | null | undefined, o?: Opts<Of<typeof api.card>>) =>
   useQuery({ queryKey: qk.card(id), queryFn: () => api.card(id!), ...o });
 export const usePlan = (taskId: string | null | undefined, o?: Opts<Of<typeof api.plan>>) =>

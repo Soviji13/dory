@@ -317,6 +317,7 @@ var registry = []Entity{
 			{Name: "pinned_at", Kind: Time, Nullable: true},
 			{Name: "read_at", Kind: Time, Nullable: true},
 			{Name: "snoozed_until", Kind: Time, Nullable: true},
+			{Name: "cycle_started_at", Kind: Time, Nullable: true},
 			{Name: "settled_at", Kind: Time, Nullable: true},
 			{Name: "created_at", Kind: Time},
 			{Name: "updated_at", Kind: Time},

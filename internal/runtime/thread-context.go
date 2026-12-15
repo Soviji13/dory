@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/migueel15/dory/internal/data"
+	"github.com/migueel15/dory/internal/domain/cycle"
 	"github.com/migueel15/dory/internal/domain/threadmode"
 )
 
@@ -67,10 +68,14 @@ func (m *Manager) threadContext(ctx context.Context, t data.Thread, dir string) 
 	if pulls, err := m.store.ThreadPulls().ListByThread(ctx, t.ID); err == nil && len(pulls) > 0 {
 		nums := make([]string, 0, len(pulls))
 		for _, p := range pulls {
-			nums = append(nums, fmt.Sprintf("#%d", p.Number))
+			if cycle.Current(t.CycleStartedAt, p.CreatedAt, "") {
+				nums = append(nums, fmt.Sprintf("#%d", p.Number))
+			}
 		}
-		line += ", pull requests " + strings.Join(nums, ", ")
-	} else if task.PRNumber != nil {
+		if len(nums) > 0 {
+			line += ", pull requests " + strings.Join(nums, ", ")
+		}
+	} else if task.PRNumber != nil && t.CycleStartedAt == nil {
 		line += fmt.Sprintf(", pull request #%d", *task.PRNumber)
 	}
 	if task.Branch != "" {

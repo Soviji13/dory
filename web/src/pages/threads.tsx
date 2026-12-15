@@ -212,7 +212,7 @@ export function Threads() {
     return (
       <li key={t.id} ref={measure} data-index={index}>
         <ThreadRow t={t} state={item.state} hasChildren={item.hasActiveChildren} project={projectOf(t.project_id)}
-          refs={refsOf(t.task_id)} env={envOf(t.node_id)} listVisible={!folded}
+          refs={refsOf(t.id, t.task_id)} env={envOf(t.node_id)} listVisible={!folded}
           hasDraft={t.id !== threadId && drafts.has(t.id) && !t.archived_at} />
       </li>
     );
@@ -417,7 +417,7 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
   const unread = t.unread;
   const chat = threadMode(t) === "chat";
   const icons = <>
-    {refs.map((r) => <RefChip key={r.kind} r={r} listVisible={listVisible} />)}
+    {refs.map((r) => <RefChip key={`${r.kind}-${r.repo}-${r.number}`} r={r} listVisible={listVisible} />)}
     <span className="flex shrink-0 items-center text-slate-400 dark:text-muted"><EnvIcon {...env} /></span>
     <ProviderIcon driver={t.provider} model={t.model} compact />
   </>;
