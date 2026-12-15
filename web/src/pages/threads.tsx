@@ -426,7 +426,7 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
     <span className="flex h-6 min-w-0 items-center gap-2">
       {chat ? <ChatCircle className="size-4 shrink-0 text-slate-500 dark:text-muted" /> : <ProjectIcon project={project} className="size-4 shrink-0" />}
       <span className="min-w-0 flex-1 truncate text-sm leading-none text-slate-600 dark:text-text-secondary">{t.title || "Hilo"}</span>
-      <span className="shrink-0 text-[0.6875rem] leading-none tabular-nums text-slate-400 group-hover/row:invisible group-focus-within/row:invisible">
+      <span className="shrink-0 text-[0.6875rem] leading-none tabular-nums text-slate-400 transition-opacity duration-100 group-hover/row:opacity-0 group-focus-within/row:opacity-0">
         {ago(t.last_activity_at ?? t.created_at)}
       </span>
     </span>
@@ -449,7 +449,7 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
         )}
       </span>
       {hasDraft && <span className="shrink-0 font-medium text-amber-800 dark:text-amber-300">Borrador</span>}
-      <span className={hasDraft ? "shrink-0" : "shrink-0 group-hover/row:invisible group-focus-within/row:invisible"}>
+      <span className={hasDraft ? "shrink-0" : "shrink-0 transition-opacity duration-100 group-hover/row:opacity-0 group-focus-within/row:opacity-0"}>
         <RowState t={t} state={state} unread={unread} offline={offline} />
       </span>
     </span>
@@ -498,12 +498,12 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
       {!hasDraft && (
         t.archived_at ? (
           <button type="button" onClick={menu.unarchive} title="Desarchivar" aria-label="Desarchivar"
-            className="absolute right-2 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-md text-slate-500 opacity-0 transition-[opacity,background-color,color] hover:bg-slate-200/80 hover:text-slate-900 focus-visible:opacity-100 group-hover/row:opacity-100 dark:text-muted dark:hover:bg-surface dark:hover:text-white">
+            className="absolute right-2 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-md text-slate-500 opacity-0 transition-opacity duration-100 hover:bg-slate-200/80 hover:text-slate-900 focus-visible:opacity-100 group-hover/row:opacity-100 dark:text-muted dark:hover:bg-surface dark:hover:text-white">
             <ArrowBendUpLeft weight="regular" className="size-3.5" />
           </button>
         ) : (
           <button type="button" onClick={menu.archive} title={menu.deletesWorktree ? "Archivar (borra su worktree)" : "Archivar"} aria-label="Archivar"
-            className="absolute right-2 top-2 z-10 grid size-6 place-items-center rounded-md text-slate-500 opacity-0 transition-[opacity,background-color,color] hover:bg-slate-200/80 hover:text-slate-900 focus-visible:opacity-100 group-hover/row:opacity-100 dark:text-muted dark:hover:bg-surface dark:hover:text-white">
+            className="absolute right-2 top-2 z-10 grid size-6 place-items-center rounded-md text-slate-500 opacity-0 transition-opacity duration-100 hover:bg-slate-200/80 hover:text-slate-900 focus-visible:opacity-100 group-hover/row:opacity-100 dark:text-muted dark:hover:bg-surface dark:hover:text-white">
             <Archive weight="regular" className="size-3.5" />
           </button>
         )
