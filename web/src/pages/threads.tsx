@@ -427,7 +427,17 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
       {chat ? <ChatCircle className="-mr-1 size-[1.125rem] shrink-0" /> : <ProjectIcon project={project} className="-mr-1 size-[1.125rem]" />}
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="truncate text-[0.8125rem] font-medium">{chat ? "Chat" : project?.name ?? "Sin proyecto"}</span>
-        {t.pinned_at && <PushPin weight="fill" className={`size-3 shrink-0 ${hasDraft ? "text-amber-700/70 dark:text-amber-300/70" : "text-slate-400"}`} aria-label="Fijado" />}
+        {t.pinned_at && (
+          <button
+            type="button"
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); menu.unpin(); }}
+            title="Desfijar"
+            aria-label="Desfijar"
+            className={`grid size-4 shrink-0 cursor-pointer place-items-center rounded transition-colors ${hasDraft ? "text-amber-700/70 hover:text-amber-950 dark:text-amber-300/70 dark:hover:text-amber-100" : "text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200"}`}
+          >
+            <PushPin weight="fill" className="size-3" />
+          </button>
+        )}
       </span>
       {hasDraft && <span className="shrink-0 font-medium text-amber-800 dark:text-amber-300">Borrador</span>}
       <span className={hasDraft ? "shrink-0" : "shrink-0 group-hover/row:invisible group-focus-within/row:invisible"}>

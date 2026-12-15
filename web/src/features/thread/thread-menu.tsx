@@ -129,6 +129,7 @@ export function useThreadMenu(
   });
   const open = (e: MouseEvent) => { if (!t) return; e.preventDefault(); setAt({ x: e.clientX, y: e.clientY }); };
   const unarchive = () => act.mutate({ action: "unarchive" });
+  const unpin = () => act.mutate({ action: "unpin" });
   const renameTo = (title: string) => {
     const trimmed = title.trim();
     if (t && trimmed && trimmed !== t.title) act.mutate({ action: "rename", title: trimmed });
@@ -229,7 +230,7 @@ export function useThreadMenu(
     } />
   ) : null;
   return {
-    open, menu, archive, archiveSubagents: flow.archiveSubagents, unarchive, renameTo, deletesWorktree,
+    open, menu, archive, archiveSubagents: flow.archiveSubagents, unarchive, unpin, renameTo, deletesWorktree,
     pending: act.isPending || flow.pending, error: act.error ?? flow.error,
   };
 }
