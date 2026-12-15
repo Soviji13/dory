@@ -142,7 +142,7 @@ export function Avatar({ login, state }: { login: string; state: "approved" | "p
 export const PILL = "inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 px-2 py-0.5 text-slate-700 dark:border-white/10 dark:text-text-secondary";
 
 // REF_STATE is how each state of an issue or pull request looks.
-const REF_STATE = {
+export const REF_STATE = {
   issues: {
     open: { label: "Abierta", Icon: CircleDashed, tone: "text-emerald-600 dark:text-emerald-400" },
     closed: { label: "Cerrada", Icon: CheckCircle, tone: "text-purple-500" },
@@ -261,7 +261,7 @@ const NEEDS_YOU_REASON: Record<string, string> = {
 };
 
 // pullState adds to an open or draft pull request what is wrong or pending in it.
-function pullState(state?: string, ci?: string, mergeable?: string) {
+export function pullState(state?: string, ci?: string, mergeable?: string) {
   if (state !== "open" && state !== "draft") return state;
   if (mergeable === "CONFLICTING") return "conflict";
   if (ci === "FAILURE" || ci === "ERROR") return "failing";
