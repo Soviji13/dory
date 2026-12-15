@@ -1,10 +1,14 @@
 import { isActiveState,rollupPriority,rollupThreads,type RollupState,type ThreadRollup } from "../features/thread/thread-groups";
+import { ContextMenu, type ContextAction } from "../components/context-menu";
+import { askConfirm, askConfirmWithOption } from "../components/confirm";
 import { ProjectIcon } from "../components/project-icon";
 import { Archive,ArrowBendUpLeft,CaretRight,ChatCircle,FolderSimplePlus,MagnifyingGlass,Plus,PushPin,SidebarSimple,X } from "@phosphor-icons/react";
 import { Link,Outlet,useNavigate,useParams } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type RefObject,type PointerEvent as ReactPointerEvent } from "react";
-import { repoName,type Project,type Thread } from "../api/client";
+import { useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type MouseEvent,type ReactNode,type RefObject,type PointerEvent as ReactPointerEvent } from "react";
+import { api,repoName,type Project,type Thread } from "../api/client";
+import { qk } from "../api/queries/keys";
 import { useMesh,useNode,useProjects,useRepositories } from "../api/queries/hooks";
 import { needsAttention,snoozed,useThreadList } from "../api/queries/threads";
 import { EnvIcon } from "../components/env-icon";
@@ -36,6 +40,55 @@ export function Threads() {
   const [workingOpen, setWorkingOpen] = useState(true);
   const [regularOpen, setRegularOpen] = useState(true);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const [sectionMenu, setSectionMenu] = useState<{ x: number; y: number; actions: ContextAction[]; label: string } | null>(null);
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+
+  const runBulk = async (items: ThreadRollup[], kind: "archive" | "unarchive" | "delete", sectionTitle: string) => {
+    const list = items.map((i) => i.thread);
+    if (!list.length) return;
+    const n = list.length;
+    const label = n === 1 ? "1 hilo" : `${n} hilos`;
+    if (kind === "archive") {
+      if (!(await askConfirm(`¿Archivar los ${label} de "${sectionTitle}"?`, "Archivar todos"))) return;
+      await Promise.allSettled(list.map((t) => api.threadAction(t.id, { action: "archive", allow_interrupt: true })));
+    } else if (kind === "unarchive") {
+      if (!(await askConfirm(`¿Desarchivar los ${label} de "${sectionTitle}"?`, "Desarchivar todos"))) return;
+      await Promise.allSettled(list.map((t) => api.threadAction(t.id, { action: "unarchive" })));
+    } else {
+      const hasWorktree = list.some((t) => !!t.branch);
+      let keepWorktree = true;
+      const msg = `¿Eliminar permanentemente los ${label} de "${sectionTitle}"? Se borrarán de todos los nodos y no se puede deshacer.`;
+      if (hasWorktree) {
+        const res = await askConfirmWithOption(msg, "Eliminar también sus worktrees y cambios locales", "Eliminar todos", true);
+        if (!res) return;
+        keepWorktree = !res.checked;
+      } else if (!(await askConfirm(msg, "Eliminar todos"))) {
+        return;
+      }
+      await Promise.allSettled(list.map((t) => api.threadAction(t.id, { action: "delete", keep_worktree: keepWorktree })));
+    }
+    qc.invalidateQueries({ queryKey: qk.threads() });
+    qc.invalidateQueries({ queryKey: qk.threads("archived") });
+    if (threadId && list.some((t) => t.id === threadId) && kind !== "unarchive") {
+      navigate({ to: "/threads" });
+    }
+  };
+
+  const openSectionMenu = (e: MouseEvent, title: string, items: ThreadRollup[], archived = false) => {
+    if (!items.length) return;
+    e.preventDefault();
+    const actions: ContextAction[] = archived
+      ? [
+          { label: `Desarchivar todos (${items.length})`, run: () => void runBulk(items, "unarchive", title) },
+          { label: `Eliminar todos (${items.length})`, run: () => void runBulk(items, "delete", title), danger: true, separated: true },
+        ]
+      : [
+          { label: `Archivar todos (${items.length})`, run: () => void runBulk(items, "archive", title) },
+          { label: `Eliminar todos (${items.length})`, run: () => void runBulk(items, "delete", title), danger: true, separated: true },
+        ];
+    setSectionMenu({ x: e.clientX, y: e.clientY, actions, label: `Acciones de ${title}` });
+  };
   const listScroller = useRef<HTMLDivElement>(null);
   const [addingProject, setAddingProject] = useState(false);
   // On desktop the thread list folds away while a thread is open; remembered in this browser.
@@ -201,18 +254,21 @@ export function Threads() {
             </ul>
           )}
           {sections.working.length > 0 && (
-            <ThreadSection title="Working" open={workingOpen} onOpenChange={setWorkingOpen} count={sections.working.length} tone="text-blue-600 dark:text-blue-400">
+            <ThreadSection title="Working" open={workingOpen} onOpenChange={setWorkingOpen} count={sections.working.length} tone="text-blue-600 dark:text-blue-400"
+              onContextMenu={(e) => openSectionMenu(e, "Working", sections.working)}>
               {sections.working.map((item) => renderItem(item))}
             </ThreadSection>
           )}
           {sections.regular.length > 0 && (
-            <ThreadSection title="Hilos" open={regularOpen} onOpenChange={setRegularOpen} count={sections.regular.length} list={false}>
+            <ThreadSection title="Hilos" open={regularOpen} onOpenChange={setRegularOpen} count={sections.regular.length} list={false}
+              onContextMenu={(e) => openSectionMenu(e, "Hilos", sections.regular)}>
               <VirtualThreads items={sections.regular} scroller={listScroller} row={(item, measure, index) => renderItem(item, measure, index)} />
             </ThreadSection>
           )}
           {threads.isSuccess && !hasAnyActive && <p className="p-3 text-sm text-slate-500 dark:text-muted">No hay hilos activos.</p>}
           <ThreadSection title="Archivados" open={archivedOpen} onOpenChange={setArchivedOpen}
-            count={archivedThreads.isSuccess ? sections.archived.length : undefined} list={false}>
+            count={archivedThreads.isSuccess ? sections.archived.length : undefined} list={false}
+            onContextMenu={(e) => openSectionMenu(e, "Archivados", sections.archived, true)}>
             <div className="mt-0.5">
               <ErrorText error={archivedThreads.error} />
               {archivedThreads.isPending && !archivedThreads.data && <p role="status" className="px-2 py-2 text-xs text-slate-500 dark:text-muted">Cargando archivados…</p>}
@@ -229,22 +285,24 @@ export function Threads() {
         <ThreadsFold.Provider value={threadId ? { folded, toggle: () => foldList(!folded) } : null}><Outlet /></ThreadsFold.Provider>
       </section>
       {addingProject && <NewProject onClose={() => setAddingProject(false)} />}
+      {sectionMenu && <ContextMenu x={sectionMenu.x} y={sectionMenu.y} label={sectionMenu.label} actions={sectionMenu.actions} onClose={() => setSectionMenu(null)} />}
     </div>
   );
 }
 
-function ThreadSection({ title, count, open, onOpenChange, tone = "text-slate-500 dark:text-muted", list = true, children }: {
+function ThreadSection({ title, count, open, onOpenChange, tone = "text-slate-500 dark:text-muted", list = true, onContextMenu, children }: {
   title: string;
   count: number | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tone?: string;
   list?: boolean;
+  onContextMenu?: (e: MouseEvent) => void;
   children: ReactNode;
 }) {
   return (
     <section className="mt-4 first:mt-0">
-      <button type="button" onClick={() => onOpenChange(!open)} aria-expanded={open}
+      <button type="button" onClick={() => onOpenChange(!open)} onContextMenu={onContextMenu} aria-expanded={open}
         className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-medium uppercase tracking-wider transition-colors hover:bg-slate-100 dark:hover:bg-raised ${tone}`}>
         <span>{title}</span>
         <span aria-hidden="true" className="h-px flex-1 bg-current opacity-75" />
