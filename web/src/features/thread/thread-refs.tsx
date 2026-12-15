@@ -77,6 +77,7 @@ export function RefChip({ r, listVisible, pulls = [] }: { r: GhRef; listVisible:
   const [inView, setInView] = useState(false);
   const { icon: Glyph, tone, label } = look(r);
   const isPull = r.kind === "pull";
+  const id = isPull ? r.number : `#${r.number}`;
   const labelKind = isPull ? "PR" : "Issue";
   const kind = isPull ? "pulls" : "issues";
   const repo = r.repo ?? "";
@@ -95,15 +96,15 @@ export function RefChip({ r, listVisible, pulls = [] }: { r: GhRef; listVisible:
   });
   const title = r.title || (isPull ? detail.data?.pull?.title : detail.data?.issue?.title);
   return (
-    <span ref={chip} onPointerEnter={(e) => setAnchor(e.currentTarget)} onPointerLeave={() => setAnchor(null)} aria-label={`${labelKind} #${r.number} · ${label}${pulls.length > 1 ? ` · ${pulls.length} PRs en total` : ""}`}
+    <span ref={chip} onPointerEnter={(e) => setAnchor(e.currentTarget)} onPointerLeave={() => setAnchor(null)} aria-label={`${labelKind} ${id} · ${label}${pulls.length > 1 ? ` · ${pulls.length} PRs en total` : ""}`}
       className={`inline-flex shrink-0 items-center gap-0.5 text-[0.6875rem] tabular-nums ${tone}`}>
-      <Glyph className="size-3.5" />{pulls.length > 1 ? `+${pulls.length - 1}` : `#${r.number}`}
+      <Glyph className="size-3.5" />{pulls.length > 1 ? `+${pulls.length - 1}` : id}
       {anchor && (
         <HoverCard key={title ?? ""} anchor={anchor}>
           {/* One line inside the tooltip bubble: state icon, number and title. */}
           <div className="flex max-w-80 items-center gap-2">
             <Glyph className={`size-3.5 shrink-0 ${tone}`} />
-            <span className="shrink-0 font-semibold tabular-nums">#{r.number}</span>
+            <span className="shrink-0 font-semibold tabular-nums">{id}</span>
             {title && <span className="min-w-0 truncate">{title}</span>}
           </div>
           {pulls.length > 1 && (
@@ -111,7 +112,7 @@ export function RefChip({ r, listVisible, pulls = [] }: { r: GhRef; listVisible:
               {pulls.slice(0, -1).reverse().map(p => {
                 const { icon: Icon, tone } = look(p);
                 return <span key={`${p.repo}-${p.number}`} className={`inline-flex items-center gap-0.5 tabular-nums ${tone}`}>
-                  <Icon className="size-3.5" />#{p.number}
+                  <Icon className="size-3.5" />{p.number}
                 </span>;
               })}
             </div>
