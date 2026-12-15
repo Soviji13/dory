@@ -498,7 +498,7 @@ function ThreadRow({ t, state, project, refs, env, listVisible, hasDraft, hasChi
       {!hasDraft && (
         t.archived_at ? (
           <button type="button" onClick={menu.unarchive} title="Desarchivar" aria-label="Desarchivar"
-            className="absolute right-2 top-2 z-10 grid size-6 place-items-center rounded-md text-slate-500 opacity-0 transition-[opacity,background-color,color] hover:bg-slate-200/80 hover:text-slate-900 focus-visible:opacity-100 group-hover/row:opacity-100 dark:text-muted dark:hover:bg-surface dark:hover:text-white">
+            className="absolute right-2 top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-md text-slate-500 opacity-0 transition-[opacity,background-color,color] hover:bg-slate-200/80 hover:text-slate-900 focus-visible:opacity-100 group-hover/row:opacity-100 dark:text-muted dark:hover:bg-surface dark:hover:text-white">
             <ArrowBendUpLeft weight="regular" className="size-3.5" />
           </button>
         ) : (
