@@ -171,31 +171,41 @@ export function Threads() {
     const allActive = (threads.data ?? []).filter(t => !t.archived_at && !t.settled_at && !snoozed(t));
     const rollups = rollupThreads(allActive, lookup, needsAttention);
 
-    const draftRows: ThreadRollup[] = [];
-    const working: ThreadRollup[] = [];
-    const regular: ThreadRollup[] = [];
+    const active: ThreadRollup[] = [];
+    const activeRank = (item: ThreadRollup) => {
+      if (item.thread.id !== threadId && drafts.has(item.thread.id)) return 0;
+      if (item.state === "attention-waiting" || item.state === "attention-error") return 1;
+      if (item.state === "working" || item.state === "waiting-subagents") return 2;
+      if (item.thread.unread) return 3;
+      return 4;
+    };
 
     for (const item of rollups.values()) {
       if (!matches(item.thread)) continue;
-      if (isActiveState(item.state)) {
-        working.push(item);
-      } else if (item.thread.id !== threadId && drafts.has(item.thread.id)) {
-        draftRows.push(item);
-      } else {
-        regular.push(item);
-      }
+      active.push(item);
     }
 
-    draftRows.sort((a, b) => (drafts.get(b.thread.id) ?? 0) - (drafts.get(a.thread.id) ?? 0) || byRecency(a.thread, b.thread));
-    working.sort((a, b) => rollupPriority(a.state) - rollupPriority(b.state) || byRecency(a.thread, b.thread));
-    regular.sort((a, b) => byRecency(a.thread, b.thread));
+    active.sort((a, b) => {
+      const ra = activeRank(a);
+      const rb = activeRank(b);
+      if (ra !== rb) return ra - rb;
+      if (ra === 0) {
+        const dt = (drafts.get(b.thread.id) ?? 0) - (drafts.get(a.thread.id) ?? 0);
+        if (dt !== 0) return dt;
+      }
+      if (ra === 1) {
+        const dp = rollupPriority(a.state) - rollupPriority(b.state);
+        if (dp !== 0) return dp;
+      }
+      return byRecency(a.thread, b.thread);
+    });
 
     const archived: ThreadRollup[] = (archivedThreads.data ?? [])
       .filter((t) => !t.parent_id && !!t.archived_at && matches(t))
       .sort(byRecency)
       .map((thread) => ({ thread, state: "idle", hasActiveChildren: false }));
 
-    return { draftRows, working, regular, archived };
+    return { active, archived };
   }, [threads.data, archivedThreads.data, projects.data, repos.data, query, project, drafts, threadId]);
   const renderItem = (item: ThreadRollup, measure?: (el: HTMLElement | null) => void, index?: number) => {
     const t = item.thread;
@@ -207,7 +217,7 @@ export function Threads() {
       </li>
     );
   };
-  const hasAnyActive = showNewThreadDraft || sections.draftRows.length > 0 || sections.working.length > 0 || sections.regular.length > 0;
+  const hasAnyActive = showNewThreadDraft || sections.active.length > 0;
   const mobileTranslate = swipeProgress !== null ? `${(swipeProgress - 1) * 100}%` : mobileOpen ? "0%" : "-100%";
   return (
     // The open drawer and side panel are marked on this container (not read
@@ -245,29 +255,17 @@ export function Threads() {
         <div ref={listScroller} className="min-h-0 flex-1 no-scrollbar overflow-y-auto p-1">
           <ErrorText error={threads.error} />
           {threads.isPending && !threads.data && <p role="status" className="p-3 text-sm text-slate-500 dark:text-muted">Cargando hilos…</p>}
-          {(showNewThreadDraft || sections.draftRows.length > 0) && (
+          {showNewThreadDraft && newThreadDraft && (
             <ul className="space-y-0.5">
-              {showNewThreadDraft && newThreadDraft && (
-                <NewThreadDraftRow draft={newThreadDraft} project={projectOf(newThreadDraft.project || null)} env={envOf(newThreadDraft.node === "local" ? (local ?? "") : newThreadDraft.node)} />
-              )}
-              {sections.draftRows.map((item) => renderItem(item))}
+              <NewThreadDraftRow draft={newThreadDraft} project={projectOf(newThreadDraft.project || null)} env={envOf(newThreadDraft.node === "local" ? (local ?? "") : newThreadDraft.node)} />
             </ul>
           )}
-          {sections.working.length > 0 && (
-            <ThreadSection title="Working" open={workingOpen} onOpenChange={setWorkingOpen} count={sections.working.length} tone="text-blue-600 dark:text-blue-400"
-              onContextMenu={(e) => openSectionMenu(e, "Working", sections.working)}>
-              {sections.working.map((item) => renderItem(item))}
-            </ThreadSection>
-          )}
-          {sections.regular.length > 0 && (
-            <ThreadSection title="Hilos" open={regularOpen} onOpenChange={setRegularOpen} count={sections.regular.length} list={false}
-              onContextMenu={(e) => openSectionMenu(e, "Hilos", sections.regular)}>
-              <VirtualThreads items={sections.regular} scroller={listScroller} row={(item, measure, index) => renderItem(item, measure, index)} />
-            </ThreadSection>
+          {sections.active.length > 0 && (
+            <VirtualThreads items={sections.active} scroller={listScroller} row={(item, measure, index) => renderItem(item, measure, index)} />
           )}
           {threads.isSuccess && !hasAnyActive && <p className="p-3 text-sm text-slate-500 dark:text-muted">No hay hilos activos.</p>}
           <ThreadSection title="Archivados" open={archivedOpen} onOpenChange={setArchivedOpen}
-            count={archivedThreads.isSuccess ? sections.archived.length : undefined} list={false}
+            list={false}
             onContextMenu={(e) => openSectionMenu(e, "Archivados", sections.archived, true)}>
             <div className="mt-0.5">
               <ErrorText error={archivedThreads.error} />
@@ -290,23 +288,19 @@ export function Threads() {
   );
 }
 
-function ThreadSection({ title, count, open, onOpenChange, tone = "text-slate-500 dark:text-muted", list = true, onContextMenu, children }: {
+function ThreadSection({ title, open, onOpenChange, list = true, onContextMenu, children }: {
   title: string;
-  count: number | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  tone?: string;
   list?: boolean;
   onContextMenu?: (e: MouseEvent) => void;
   children: ReactNode;
 }) {
   return (
-    <section className="mt-4 first:mt-0">
+    <section className="mt-3 first:mt-0">
       <button type="button" onClick={() => onOpenChange(!open)} onContextMenu={onContextMenu} aria-expanded={open}
-        className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-medium uppercase tracking-wider transition-colors hover:bg-slate-100 dark:hover:bg-raised ${tone}`}>
+        className="flex items-center gap-1 rounded-md px-2 py-1.5 text-left text-xs font-medium text-slate-500 transition-colors hover:text-slate-800 dark:text-muted dark:hover:text-text-primary">
         <span>{title}</span>
-        <span aria-hidden="true" className="h-px flex-1 bg-current opacity-75" />
-        {count !== undefined && <span className="text-[0.625rem] leading-none tabular-nums opacity-75">{count}</span>}
         <CaretRight weight="bold" className={`size-3 shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
       </button>
       {open && (list ? <ul className="space-y-0.5">{children}</ul> : children)}
