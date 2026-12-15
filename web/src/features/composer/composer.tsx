@@ -288,6 +288,10 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
       onSent();
       return qc.invalidateQueries({ queryKey: key });
     },
+    // A request that is gone leaves the box; other failures can be retried.
+    onError: (e) => {
+      if ((e as { code?: string }).code === "no_request") return qc.invalidateQueries({ queryKey: key });
+    },
   });
   const flow = useQuestionFlow(question?.id ?? "", question?.questions ?? [], (answers, cancelled) => reply.mutate({
     answers,

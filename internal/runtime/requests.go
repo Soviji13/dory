@@ -21,6 +21,15 @@ func (m *Manager) request(ctx context.Context, thread string, r Request) {
 	m.emitJSON(ctx, thread, EventRequestOpened, map[string]string{"id": r.ID, "kind": r.Kind})
 }
 
+// pending says whether a request of the harness or ask_user still waits.
+func (m *Manager) pending(ctx context.Context, thread, id string) bool {
+	var exists bool
+	if err := m.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM thread_requests WHERE id = ? AND thread_id = ? AND kind <> 'secret')`, id, thread).Scan(&exists); err != nil {
+		log.Printf("runtime: find request: %v", err)
+	}
+	return exists
+}
+
 // Requests returns what the agent of a thread is waiting for, oldest first.
 func (m *Manager) Requests(ctx context.Context, thread string) ([]Request, error) {
 	rows, err := m.db.QueryContext(ctx, `SELECT id, kind, message_id, questions, created_at FROM thread_requests WHERE thread_id = ? ORDER BY created_at`, thread)
