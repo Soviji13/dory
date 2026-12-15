@@ -203,3 +203,28 @@ func (s *Threads) MoveProject(ctx context.Context, id, projectID string) (data.T
 	}
 	return updated, nil
 }
+
+// ContinueInProject creates a new thread in projectID inheriting the model and
+// settings of id and linking it via OriginID, leaving the original thread and
+// its worktree untouched.
+func (s *Threads) ContinueInProject(ctx context.Context, id, projectID string) (data.Thread, error) {
+	projectID = strings.TrimSpace(projectID)
+	if projectID == "" {
+		return data.Thread{}, data.ErrInvalid.Msgf("project_id is required")
+	}
+	src, err := s.Store.Thread(ctx, id)
+	if err != nil {
+		return data.Thread{}, err
+	}
+	in := CreateThread{
+		Node: src.NodeID,
+		CreateThreadRequest: peerapi.CreateThreadRequest{
+			ProjectID: &projectID,
+			OriginID:  &src.ID,
+			Title:     src.Title,
+			Mode:      string(threadmode.Code),
+		},
+	}
+	in.Inherit = &src
+	return s.Create(ctx, in)
+}

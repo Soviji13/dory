@@ -444,6 +444,15 @@ func (s *Server) mountThreads(mux *http.ServeMux) {
 			writeJSON(w, http.StatusOK, t)
 			return
 		}
+		if body.Action == "continue_project" {
+			t, err := s.Threads.ContinueInProject(r.Context(), id, body.ProjectID)
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, t)
+			return
+		}
 		t, err := s.ThreadAction(r.Context(), id, body.Action, body.Title, body.Until, body.TaskID, app.ArchiveOptions{KeepWorktree: body.KeepWorktree})
 		if err != nil {
 			writeErr(w, r, err)
