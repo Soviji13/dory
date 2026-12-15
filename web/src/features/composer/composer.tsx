@@ -290,11 +290,15 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
     },
     // A request that is gone leaves the box; other failures can be retried.
     onError: (e) => {
-      if ((e as { code?: string }).code === "no_request") return qc.invalidateQueries({ queryKey: key });
+      if ((e as { code?: string }).code === "no_request") {
+        reply.reset();
+        return qc.invalidateQueries({ queryKey: key });
+      }
     },
   });
+  useEffect(() => { reply.reset(); }, [question?.id]);
   const flow = useQuestionFlow(question?.id ?? "", question?.questions ?? [], (answers, cancelled) => reply.mutate({
-    answers,
+    answers: cancelled ? [] : answers,
     files: answers.map((_, i) => cancelled ? [] : (i === shown.current.step ? filesRef.current : stepFiles.current.get(i) ?? []).flatMap((f) => (f.done ? [f.done.id] : []))),
   }));
   const replaceFiles = attach.replace;

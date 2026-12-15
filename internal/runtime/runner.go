@@ -724,7 +724,7 @@ func (r *threadRunner) follow(ctx context.Context, run startedTurn) {
 		// Asynchronous: the actor may be answering through this very turn.
 		go r.m.do(r.id, &command{kind: cmdRequestOpened, req: req.ID, run: run.run})
 	}, func(req string) {
-		go r.m.do(r.id, &command{kind: cmdRequestClosed, ctx: context.WithoutCancel(ctx), req: req})
+		go r.m.do(r.id, &command{kind: cmdRequestClosed, ctx: context.WithoutCancel(ctx), req: req, run: run.run})
 	})
 	out.interrupted = ctx.Err() != nil
 	r.m.do(r.id, &command{kind: cmdTurnEnded, thread: run.thread, outcome: out})
@@ -732,22 +732,39 @@ func (r *threadRunner) follow(ctx context.Context, run startedTurn) {
 
 func (r *threadRunner) requestOpened(c *command) result {
 	// The harness may have closed it before this command arrived.
-	if c.run == r.runID && r.m.pending(context.Background(), r.id, c.req) {
+	if c.run != r.runID {
+		return result{}
+	}
+	pending, err := r.m.pending(context.Background(), r.id, c.req)
+	if err != nil {
+		log.Printf("runtime: find request: %v", err)
+		return result{err: err}
+	}
+	if pending {
 		r.native[c.req] = true
 		r.settle()
 	}
 	return result{}
 }
 
-// requestClosed drops a request the harness no longer waits for. It does
-// nothing when the user's answer already resolved it.
+// requestClosed drops a request the harness no longer waits for. It only
+// touches the open turn when the command belongs to it; a late close after
+// the turn ended drops the row without changing the thread status.
 func (r *threadRunner) requestClosed(c *command) result {
-	if !r.m.pending(c.ctx, r.id, c.req) {
-		return result{}
+	active := c.run == r.runID && (r.state == stateRunning || r.state == stateWaitingInput)
+	if active {
+		pending, err := r.m.pending(c.ctx, r.id, c.req)
+		if err != nil {
+			return result{err: err}
+		}
+		if !pending {
+			// The user's answer already resolved it.
+			return result{}
+		}
+		delete(r.native, c.req)
+		r.settle()
 	}
-	delete(r.native, c.req)
-	r.settle()
-	err := r.m.resolved(c.ctx, r.id, c.req)
+	err := r.m.resolveRequest(c.ctx, r.id, c.req, active)
 	if err != nil {
 		log.Printf("runtime: close request: %v", err)
 	}
@@ -850,10 +867,17 @@ func (r *threadRunner) answer(c *command) result {
 		r.settle()
 		return result{err: r.m.resolved(c.ctx, r.id, c.req)}
 	}
-	if r.session == nil || !r.m.pending(c.ctx, r.id, c.req) {
+	if r.session == nil {
 		return result{err: ErrRequestNotPending}
 	}
-	err := r.session.Respond(c.req, c.answers)
+	pending, err := r.m.pending(c.ctx, r.id, c.req)
+	if err != nil {
+		return result{err: err}
+	}
+	if !pending {
+		return result{err: ErrRequestNotPending}
+	}
+	err = r.session.Respond(c.req, c.answers)
 	if err != nil && !errors.Is(err, ErrRequestNotPending) {
 		return result{err: err}
 	}

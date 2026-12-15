@@ -335,8 +335,9 @@ type openCodeForm struct {
 func (s *openCodeSession) Events() <-chan harness.Event { return s.events }
 
 // Respond replies to the form: one value per field key, a list for
-// multiselect fields. With no answer at all the form is cancelled. The form
-// is kept until the server takes the response, so a failure can be retried.
+// multiselect fields. With no answer list at all the form is cancelled; an
+// empty answer for a question is still sent as an answer. The form is kept
+// until the server takes the response, so a failure can be retried.
 func (s *openCodeSession) Respond(id string, answers [][]string) error {
 	s.mu.Lock()
 	form, ok := s.forms[id]
@@ -346,13 +347,12 @@ func (s *openCodeSession) Respond(id string, answers [][]string) error {
 		return harness.ErrNoRequest
 	}
 	answer := map[string]any{}
-	cancelled := true
+	cancelled := len(answers) == 0
 	for i, f := range form.fields {
 		var a []string
 		if i < len(answers) {
 			a = answers[i]
 		}
-		cancelled = cancelled && len(a) == 0
 		if f.Type == "multiselect" {
 			answer[f.Key] = append([]string{}, a...)
 		} else {
@@ -685,8 +685,12 @@ func (p *openCodeEvents) handle(session string, line []byte, emit func(harness.E
 		}
 		emit(harness.RequestOpened{Request: harness.Request{ID: f.ID, Kind: "question", MessageID: msg, Questions: qs, CreatedAt: kit.Now()}})
 	case "form.replied", "form.cancelled":
-		delete(p.fields, d.ID)
-		emit(harness.RequestClosed{ID: d.ID})
+		id := d.ID
+		if id == "" {
+			id = d.Form.ID
+		}
+		delete(p.fields, id)
+		emit(harness.RequestClosed{ID: id})
 	case "session.execution.succeeded":
 		p.close(emit, harness.TurnEnded{Reason: harness.Completed})
 	case "session.execution.interrupted":
