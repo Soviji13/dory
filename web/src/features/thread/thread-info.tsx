@@ -289,7 +289,7 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
               <button type="button" aria-expanded={expanded} onClick={() => setExpandedThread(expanded ? undefined : t.id)}
                 className="flex w-full items-center gap-2.5 px-4 py-1.5 text-sm text-slate-500 hover:text-slate-900 dark:text-muted dark:hover:text-white">
                 <CaretDown weight="regular" aria-hidden className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
-                {expanded ? "Mostrar menos" : `Mostrar más (${pulls.length - 1})`}
+                {expanded ? "Mostrar menos" : `Mostrar ${pulls.length - 1} más`}
               </button>
             )}
             {t.local && <button type="button" onClick={toggleDiff} aria-pressed={showingDiff} title={showingDiff ? "Cerrar los cambios" : "Ver los cambios al lado"}
