@@ -187,13 +187,13 @@ export function ThreadInfo({ t, diff: showingDiff, toggleDiff, popup = false, hi
                 <button type="button" onClick={() => { setEnvMenuOpen((v) => !v); setClonePrompt(null); setBranchPrompt(null); setMigrateNotice(null); migrate.reset(); }}
                   aria-expanded={envMenuOpen} title="Cambiar entorno del hilo"
                   className={`${row} min-w-0 flex-1 text-left hover:bg-slate-50 dark:hover:bg-raised`}>
-                  <span className="shrink-0 text-slate-500"><EnvIcon icon={env?.icon} os={env?.os} name={where} className="size-4" /></span>
+                  <span className="flex shrink-0 items-center text-slate-500"><EnvIcon icon={env?.icon} os={env?.os} name={where} className="size-4" /></span>
                   <span className="min-w-0 flex-1 truncate">{where}</span>
                   <CaretDown weight="bold" className={`size-3 shrink-0 text-slate-400 transition-transform ${envMenuOpen ? "rotate-180" : ""}`} />
                 </button>
               ) : (
                 <div className={`${row} min-w-0 flex-1`}>
-                  <span className="shrink-0 text-slate-500"><EnvIcon icon={env?.icon} os={env?.os} name={where} className="size-4" /></span>
+                  <span className="flex shrink-0 items-center text-slate-500"><EnvIcon icon={env?.icon} os={env?.os} name={where} className="size-4" /></span>
                   <span className="min-w-0 flex-1 truncate">{where}</span>
                 </div>
               )}
