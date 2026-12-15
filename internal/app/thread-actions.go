@@ -10,7 +10,6 @@ import (
 	"github.com/migueel15/dory/internal/data"
 	"github.com/migueel15/dory/internal/domain/threadmode"
 	"github.com/migueel15/dory/internal/mesh/peerapi"
-	"github.com/migueel15/dory/internal/oplog"
 	"github.com/migueel15/dory/internal/runtime"
 	"github.com/migueel15/dory/internal/workspace"
 )
@@ -124,12 +123,12 @@ func (s *Threads) Delete(ctx context.Context, id string, keepWorktree bool) erro
 	if err != nil {
 		return err
 	}
-	targets := make([]oplog.Target, 0, len(children)+1)
+	ids := make([]string, 0, len(children)+1)
 	for _, child := range children {
 		if child.ArchivedAt == nil {
 			_ = s.Archive(ctx, child.ID, ArchiveOptions{KeepWorktree: true})
 		}
-		targets = append(targets, oplog.Target{Entity: "thread", ID: child.ID})
+		ids = append(ids, child.ID)
 	}
 	if t.ArchivedAt == nil {
 		if err := s.Archive(ctx, t.ID, ArchiveOptions{KeepWorktree: keepWorktree, ForceRemoveWorktree: !keepWorktree}); err != nil {
@@ -143,9 +142,8 @@ func (s *Threads) Delete(ctx context.Context, id string, keepWorktree bool) erro
 			}
 		}()
 	}
-	targets = append(targets, oplog.Target{Entity: "thread", ID: t.ID})
-	_, err = s.Store.Purge(ctx, oplog.PurgeManual, targets)
-	return err
+	ids = append(ids, t.ID)
+	return s.Store.PurgeThreads(ctx, ids)
 }
 
 // MoveProject assigns a project (and its workspace/worktree when the project
