@@ -22,6 +22,7 @@ import {
 import { tags as t } from "@lezer/highlight";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
+import { useEditorZoom } from "../../lib/files/editor-settings";
 import { loadLanguageForPath } from "../../lib/files/language";
 import { useTheme } from "../../theme";
 import { emitCodeSelection, registerCodeSelectionSource, type CodeRef } from "../chat/quote-selection";
@@ -33,9 +34,17 @@ export type CodeEditorProps = {
   vimEnabled: boolean;
   cursor?: { line: number; col: number; seq: number };
   onChange: (next: string) => void;
+  onSelectionChange?: (sel: FileSelection | null) => void;
   onSave: () => void;
   onClose?: () => void;
   onVimModeChange?: (mode: string) => void;
+};
+
+export type FileSelection = {
+  path: string;
+  startLine: number;
+  endLine: number;
+  text: string;
 };
 
 const doryLightTheme = EditorView.theme(
@@ -318,6 +327,14 @@ export function doryEditorExtensions(dark: boolean) {
     : [doryLightTheme, syntaxHighlighting(defaultHighlightStyle, { fallback: true })];
 }
 
+export const EDITOR_BASE_FONT_PX = 13;
+
+// doryZoomExtension scales the base 13px editor font by the user's zoom
+// percent (Ajustes → Editor). Placed after the colour themes so it wins.
+export function doryZoomExtension(percent: number) {
+  return EditorView.theme({ "&": { fontSize: `${(EDITOR_BASE_FONT_PX * percent) / 100}px` } });
+}
+
 export function selectionCodeRef(view: EditorView, path: string): CodeRef | undefined {
   const { from, to } = view.state.selection.main;
   if (from === to) return undefined;
@@ -327,7 +344,20 @@ export function selectionCodeRef(view: EditorView, path: string): CodeRef | unde
   return { path, start, end };
 }
 
-export function doryLineNumbers(path: string) {
+export function selectionInfo(view: EditorView, path: string): FileSelection | null {
+  const code = selectionCodeRef(view, path);
+  if (!code) return null;
+  const { from, to } = view.state.selection.main;
+  return {
+    path,
+    startLine: code.start,
+    endLine: code.end,
+    text: view.state.doc.sliceString(from, to),
+  };
+}
+
+export function doryLineNumbers(path: string | (() => string)) {
+  const getPath = typeof path === "function" ? path : () => path;
   return lineNumbers({
     domEventHandlers: {
       mousedown(view, line, rawEvent) {
@@ -370,7 +400,7 @@ export function doryLineNumbers(path: string) {
           if (!text) return;
           const fromPos = range.from;
           const toPos = range.to;
-          const code = { path, start: range.start, end: range.end };
+          const code = { path: getPath(), start: range.start, end: range.end };
           requestAnimationFrame(() => {
             emitCodeSelection({
               text,
@@ -448,31 +478,42 @@ export default function CodeEditor({
   vimEnabled,
   cursor,
   onChange,
+  onSelectionChange,
   onSave,
   onClose,
   onVimModeChange,
 }: CodeEditorProps) {
   const [dark] = useTheme();
+  const [editorZoom] = useEditorZoom();
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const langComp = useRef(new Compartment());
   const vimComp = useRef(new Compartment());
   const roComp = useRef(new Compartment());
   const themeComp = useRef(new Compartment());
+  const zoomComp = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
+  const onSelectionChangeRef = useRef(onSelectionChange);
   const onSaveRef = useRef(onSave);
   const onCloseRef = useRef(onClose);
   const onVimModeRef = useRef(onVimModeChange);
+  const pathRef = useRef(path);
+  const vimEnabledRef = useRef(vimEnabled);
+  const lastSelectionKeyRef = useRef<string | null>(null);
   const lastEmittedRef = useRef(value);
+  const stateCacheRef = useRef(new Map<string, EditorState>());
   const viewStateRef = useRef(
     new Map<string, { anchor: number; head: number; scrollTop: number }>(),
   );
   const [, setReady] = useState(false);
 
   onChangeRef.current = onChange;
+  onSelectionChangeRef.current = onSelectionChange;
   onSaveRef.current = onSave;
   onCloseRef.current = onClose;
   onVimModeRef.current = onVimModeChange;
+  pathRef.current = path;
+  vimEnabledRef.current = vimEnabled;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -498,56 +539,79 @@ export default function CodeEditor({
         )
       : undefined;
 
-    const state = EditorState.create({
-      doc: value,
-      selection: restoredSelection,
-      extensions: [
-        vimComp.current.of(vimEnabled ? vim() : []),
-        roComp.current.of(EditorState.readOnly.of(readOnly)),
-        langComp.current.of([]),
-        doryLineNumbers(path),
-        highlightActiveLineGutter(),
-        highlightActiveLine(),
-        history(),
-        foldGutter(),
-        drawSelection(),
-        indentOnInput(),
-        bracketMatching(),
-        closeBrackets(),
-        highlightSelectionMatches(),
-        themeComp.current.of(doryEditorExtensions(dark)),
-        saveKeymap,
-        keymap.of([
-          ...closeBracketsKeymap,
-          ...defaultKeymap,
-          ...searchKeymap,
-          ...historyKeymap,
-          ...foldKeymap,
-          indentWithTab,
-        ]),
-        EditorView.contentAttributes.of({ "data-panel-focus": "true" }),
-        EditorView.updateListener.of((u) => {
-          if (u.docChanged) {
-            const next = u.state.doc.toString();
-            lastEmittedRef.current = next;
-            onChangeRef.current(next);
-          }
-          if (vimEnabled) {
-            const cm = getCM(u.view);
-            const mode = cm?.state?.vim?.insertMode
-              ? "INSERT"
-              : cm?.state?.vim?.visualMode
-                ? "VISUAL"
-                : "NORMAL";
-            onVimModeRef.current?.(mode);
-          }
-        }),
-      ],
-    });
+    const notifySelection = (view: EditorView) => {
+      const currentPath = pathRef.current;
+      const selection = selectionInfo(view, currentPath);
+      const { from, to } = view.state.selection.main;
+      const key = `${currentPath}:${from}:${to}:${selection?.text.length ?? 0}`;
+      if (key === lastSelectionKeyRef.current) return;
+      lastSelectionKeyRef.current = key;
+      onSelectionChangeRef.current?.(selection);
+    };
+
+    const cachedState = stateCacheRef.current.get(path);
+    const state = cachedState
+      ? cachedState.update({
+          effects: [
+            vimComp.current.reconfigure(vimEnabled ? vim() : []),
+            roComp.current.reconfigure(EditorState.readOnly.of(readOnly)),
+            themeComp.current.reconfigure(doryEditorExtensions(dark)),
+            zoomComp.current.reconfigure(doryZoomExtension(editorZoom)),
+          ],
+        }).state
+      : EditorState.create({
+          doc: value,
+          selection: restoredSelection,
+          extensions: [
+            vimComp.current.of(vimEnabled ? vim() : []),
+            roComp.current.of(EditorState.readOnly.of(readOnly)),
+            langComp.current.of([]),
+            doryLineNumbers(() => pathRef.current),
+            highlightActiveLineGutter(),
+            highlightActiveLine(),
+            history(),
+            foldGutter(),
+            drawSelection(),
+            indentOnInput(),
+            bracketMatching(),
+            closeBrackets(),
+            highlightSelectionMatches(),
+            themeComp.current.of(doryEditorExtensions(dark)),
+            zoomComp.current.of(doryZoomExtension(editorZoom)),
+            saveKeymap,
+            keymap.of([
+              ...closeBracketsKeymap,
+              ...defaultKeymap,
+              ...searchKeymap,
+              ...historyKeymap,
+              ...foldKeymap,
+              indentWithTab,
+            ]),
+            EditorView.contentAttributes.of({ "data-panel-focus": "true" }),
+            EditorView.updateListener.of((u) => {
+              if (u.docChanged) {
+                const next = u.state.doc.toString();
+                lastEmittedRef.current = next;
+                onChangeRef.current(next);
+              }
+              if (u.selectionSet || u.docChanged) notifySelection(u.view);
+              if (vimEnabledRef.current) {
+                const cm = getCM(u.view);
+                const mode = cm?.state?.vim?.insertMode
+                  ? "INSERT"
+                  : cm?.state?.vim?.visualMode
+                    ? "VISUAL"
+                    : "NORMAL";
+                onVimModeRef.current?.(mode);
+              }
+            }),
+          ],
+        });
 
     const view = new EditorView({ state, parent: host });
     viewRef.current = view;
-    lastEmittedRef.current = value;
+    lastEmittedRef.current = view.state.doc.toString();
+    notifySelection(view);
     if (savedViewState) {
       view.scrollDOM.scrollTop = savedViewState.scrollTop;
       // CodeMirror measures on the next frame; reapply after layout to keep it.
@@ -555,7 +619,7 @@ export default function CodeEditor({
         if (viewRef.current === view) view.scrollDOM.scrollTop = savedViewState.scrollTop;
       });
     }
-    const unregisterCodeSource = registerCodeSelectionSource(host, () => selectionCodeRef(view, path));
+    const unregisterCodeSource = registerCodeSelectionSource(host, () => selectionCodeRef(view, pathRef.current));
     vimCallbacks.set(view, {
       onSave: () => onSaveRef.current(),
       onClose: () => onCloseRef.current?.(),
@@ -564,6 +628,7 @@ export default function CodeEditor({
 
     return () => {
       const selection = view.state.selection.main;
+      stateCacheRef.current.set(path, view.state);
       viewStateRef.current.set(path, {
         anchor: selection.anchor,
         head: selection.head,
@@ -612,6 +677,15 @@ export default function CodeEditor({
     });
   }, [dark]);
 
+  // Apply the editor zoom (Ajustes → Editor) without rebuilding the editor.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: zoomComp.current.reconfigure(doryZoomExtension(editorZoom)),
+    });
+  }, [editorZoom]);
+
   // Toggle readOnly dynamically.
   useEffect(() => {
     const view = viewRef.current;
@@ -630,7 +704,7 @@ export default function CodeEditor({
     if (current === value) return;
     const change = computeMinimalChange(current, value);
     view.dispatch({ changes: change });
-  }, [value]);
+  }, [value, path]);
 
   // Jump to line/col when requested (e.g. from global search).
   useEffect(() => {
