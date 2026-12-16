@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { CaretLeft, CaretRight, CaretUp, Check, Question as QuestionIcon } from "@phosphor-icons/react";
 import { type Message, type Question } from "../../api/client";
 import { ErrorText } from "../../components/ui";
@@ -74,6 +75,9 @@ const groupLabel = (g: QuestionGroup) => g.questions[0].header || cleanQuestionT
 // answer on click (or with their number); the text box gives any other answer.
 export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrite: () => void }) {
   const { groups, group, q, step, total, picked, last, busy, locked, answering } = stack;
+  // The tab on screen stays in sight on phones, where they do not all fit.
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => { tabs.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [group?.id]);
   if (!group || !q) return null;
   const multi = !!q.multi_select;
   const later = group.kind === "async";
@@ -88,7 +92,7 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
   return (
     <div className="border-b border-slate-200 dark:border-border">
       {groups.length > 1 && (
-        <div role="tablist" aria-label="Preguntas pendientes" className="flex gap-1.5 overflow-x-auto px-4 pt-3">
+        <div ref={tabs} role="tablist" aria-label="Preguntas pendientes" className="flex gap-1.5 overflow-x-auto px-4 pt-3">
           {groups.map((g) => {
             const on = g.id === group.id;
             return (
@@ -112,8 +116,8 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
         <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-muted">
           <QuestionIcon className="size-4 shrink-0" />
           <span>{total > 1 ? `Pregunta ${step + 1} de ${total}` : "El agente te pregunta"}</span>
-          {q.header && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[0.6875rem] dark:bg-raised">{q.header}</span>}
-          <span className="ml-auto flex items-center gap-0.5">
+          {q.header && !(groups.length > 1 && q.header === groupLabel(group)) && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[0.6875rem] dark:bg-raised">{q.header}</span>}
+          <span className="ml-auto flex shrink-0 items-center gap-0.5">
             {group.failed ? <span className="text-red-600 dark:text-red-400">No se pudo enviar</span> : later ? "Puedes responder después" : groups.length > 1 && "El agente espera"}
             {total > 1 && <>
               <button type="button" className={nav} aria-label="Pregunta anterior" title="Anterior" disabled={step === 0 || busy} onClick={stack.back}><CaretLeft className="size-4" /></button>
@@ -144,7 +148,7 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
           {group.kind !== "message" && (later || !answering) && (
             <button type="button" className={ghost} disabled={locked} onClick={() => { stack.write(!answering); onWrite(); }}>
-              {answering ? "Volver al mensaje" : q.options?.length ? "Escribir otra respuesta" : "Escribir respuesta"}
+              {answering ? "Volver al mensaje" : q.options?.length ? "Otra respuesta" : "Escribir"}
             </button>
           )}
           {later ? <>

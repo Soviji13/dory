@@ -25,9 +25,13 @@ Al desplegar el árbol, la fila de iconos se sustituye por una línea por hijo c
 
 Cuando termine el turno, abre el selector de modelos del hilo y elige un modelo en otro proveedor. Al enviar el siguiente mensaje, el proveedor recibe un extracto de la conversación y continúa en el mismo hilo y directorio de trabajo. En conversaciones largas, el extracto prioriza la petición inicial y los mensajes recientes. Vuelve a adjuntar cualquier archivo anterior que el nuevo proveedor necesite. Al elegir otro modelo, se muestra un separador pendiente. Si vuelves al modelo del último turno, el aviso desaparece. Al enviar con el modelo nuevo, el separador se guarda en el historial e indica si se transfirió contexto a otra sesión.
 
-## Preguntas que no detienen al agente
+## Responder a las preguntas del agente
 
-Una tarjeta marcada «Puedes responder después» se contesta en el propio historial, con opciones o texto libre, mientras el agente sigue y el cuadro de mensajes queda libre. La tarjeta indica si la respuesta está enviándose, en cola, entregada o sin confirmar. Si el proveedor no admite entrada durante el turno, la respuesta espera en la cola y se puede retirar. Detener el hilo cancela las respuestas en cola.
+Las preguntas pendientes se reúnen en un panel encima del cuadro de mensajes. Si hay varias, cada una tiene su pestaña; un punto ámbar marca las que detienen al agente. Responder a una no afecta a las demás, y cada una conserva su texto y sus archivos mientras cambias de pestaña o de hilo. Una pregunta nueva se añade sin sustituir a la que estás viendo.
+
+Ante una pregunta que detiene al agente, el cuadro escribe la respuesta. Si ya tenías un mensaje a medias, se mantiene como mensaje y puedes pulsar **Otra respuesta** para contestar.
+
+Las marcadas «Puedes responder después» no detienen al agente: elige una opción o pulsa **Otra respuesta** para escribirla, y usa el cuadro como siempre para los mensajes. **Ahora no** pliega el panel. Hay que contestar todas las preguntas de la misma pestaña antes de enviarlas. La tarjeta del historial indica si la respuesta está enviándose, en cola, entregada o sin confirmar. Si el proveedor no admite entrada durante el turno, la respuesta espera en la cola y se puede retirar. Detener el hilo cancela las respuestas en cola.
 
 ## Citar texto
 
