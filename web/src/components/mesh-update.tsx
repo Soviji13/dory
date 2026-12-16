@@ -25,11 +25,24 @@ type DesktopBridge = {
   onUpdateProgress?: (cb: (e: DesktopUpdateEvent) => void) => () => void;
 };
 
+const MANUAL_STEP = "manual";
+const MANUAL_URL_PREFIX = "https://github.com/migueel15/dory/releases/tag/";
+
+function manualOf(n: NodeUpdate): UpdateStep | null {
+  return n.status?.progress?.steps?.find((s) => s.id === MANUAL_STEP) ?? null;
+}
+
 // What a node has to update: its core and the harnesses with a newer release.
+// On a macOS desktop app the core step is manual instead of automatic.
 function pendingOf(n: NodeUpdate) {
   const st = n.status;
-  if (!st) return { core: false, providers: [] as string[] };
-  return { core: st.available, providers: st.providers.filter((p) => p.available).map((p) => `${p.name} ${p.current} → ${p.latest}`) };
+  if (!st) return { core: false, providers: [] as string[], manual: null as UpdateStep | null };
+  const manual = manualOf(n);
+  return {
+    core: st.available && !manual,
+    providers: st.providers.filter((p) => p.available).map((p) => `${p.name} ${p.current} → ${p.latest}`),
+    manual,
+  };
 }
 
 // useMeshUpdates reads the update state of every connected node; it polls
@@ -66,7 +79,7 @@ function UpdateCard({ anchor, children }: { anchor: HTMLElement | null; children
     <div
       role="status"
       style={{ left: pos.left, bottom: pos.bottom, maxHeight: pos.maxHeight }}
-      className="tip-in fixed z-[100] overflow-y-auto rounded-lg bg-slate-900 text-xs text-white shadow-xl dark:bg-raised dark:text-text"
+      className="tip-in fixed z-[100] max-w-xs overflow-y-auto rounded-lg bg-slate-900 text-xs text-white shadow-xl dark:bg-raised dark:text-text"
     >
       {children}
     </div>,
@@ -188,12 +201,25 @@ export function MeshUpdateButton() {
       if (anchor?.contains(target) || cardRef.current?.contains(target)) return;
       setPinned(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setPinned(false);
+    };
     document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
   }, [pinned, anchor]);
 
   const nodes = list.data ?? [];
-  const rows = nodes.map((n) => ({ n, p: pendingOf(n) })).filter((r) => r.p.core || r.p.providers.length);
+  const rows = nodes.map((n) => ({ n, p: pendingOf(n) })).filter((r) => r.p.core || r.p.providers.length || r.p.manual);
+  const manualRows = rows.filter((r) => r.p.manual);
+  const autoRows = rows.filter((r) => r.p.core || r.p.providers.length > 0);
+  const hasManual = manualRows.length > 0;
+  const autoHasCore = autoRows.some((r) => r.p.core);
   const updatingNode = nodes.find((n) => n.status?.state === "updating");
   const working = Boolean(updatingNode) || desktopProgress !== null;
   const providers = rows.some((r) => r.p.providers.length > 0);
@@ -204,26 +230,51 @@ export function MeshUpdateButton() {
   if (!rows.length && !working) return null;
 
   const busy = working || run.isPending;
-  const showCard = busy ? pinned : hover;
+  const showCard = hasManual ? ((busy || pinned) ? pinned : hover) : (busy ? pinned : hover);
+
+  const nodeErrors = nodes.flatMap((n) => {
+    const manual = manualOf(n);
+    const messages = [n.error, n.status?.error].filter((m): m is string => Boolean(m));
+    const filtered = messages.filter((m) => !(manual && (m === manual.label || m.startsWith(manual.label))));
+    return Array.from(new Set(filtered)).map((message, i) => ({ key: `${n.node}-${i}`, name: n.name, message }));
+  });
 
   const rawSteps: UpdateStep[] = updatingNode?.status?.progress?.steps ?? [];
   const rawPercent = updatingNode?.status?.progress?.percent ?? 0;
   const { steps, percent } = mergeDesktopProgress(rawSteps, rawPercent, desktopProgress);
   const activeStep = steps.find((s) => s.status === "active");
 
-  const start = async () => {
+  const startAuto = async () => {
     if (busy) {
       setPinned((p) => !p);
       return;
     }
     setHover(false);
-    const turns = nodes.reduce((a, n) => a + (n.status?.active_turns ?? 0), 0);
+    const targets = hasManual ? autoRows : rows;
+    const turns = hasManual
+      ? targets.reduce((a, r) => a + (r.n.status?.active_turns ?? 0), 0)
+      : nodes.reduce((a, n) => a + (n.status?.active_turns ?? 0), 0);
     const note = turns ? ` Los nodos con turnos en marcha (${turns}) se saltarán.` : "";
-    if (await askConfirm(`¿Actualizar ${rows.length === 1 ? "1 nodo" : `${rows.length} nodos`}? Cada nodo se reinicia al terminar.${note}`, "Actualizar")) {
+    const count = targets.length === 1 ? "1 nodo" : `${targets.length} nodos`;
+    const message = hasManual
+      ? autoHasCore
+        ? `¿Actualizar ${count}? Los nodos que lo necesiten se reiniciarán al terminar.${note}`
+        : `¿Actualizar los proveedores? Los cambios se aplican al terminar.${note}`
+      : `¿Actualizar ${count}? Cada nodo se reinicia al terminar.${note}`;
+    if (await askConfirm(message, "Actualizar")) {
       setPinned(false);
       setExpanded(false);
       run.mutate();
     }
+  };
+
+  const start = async () => {
+    if (hasManual) {
+      setHover(false);
+      setPinned((p) => !p);
+      return;
+    }
+    await startAuto();
   };
 
   return (
@@ -232,6 +283,7 @@ export function MeshUpdateButton() {
         ref={setAnchor}
         type="button"
         aria-label={busy ? "Actualizando Dory" : "Actualizar la malla"}
+        aria-expanded={hasManual ? pinned : undefined}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
         onFocus={() => setHover(true)}
@@ -318,18 +370,55 @@ export function MeshUpdateButton() {
                 </button>
               </div>
             ) : (
-              <div className="space-y-1 px-3 py-2">
-                <div className="font-medium">Actualizar la malla</div>
-                {rows.map(({ n, p }) => (
-                  <div key={n.node}>
+              <div className="w-72 max-w-full space-y-1 px-3 py-2">
+                <div className="font-medium">{hasManual ? "Actualizaciones disponibles" : "Actualizar la malla"}</div>
+                {manualRows.map(({ n, p }) => (
+                  <div key={`manual-${n.node}`} className="space-y-0.5">
                     <div className="font-medium opacity-90">{n.name}</div>
-                    {p.core && <div className="opacity-70">Dory {n.status?.current} → {n.status?.latest}</div>}
-                    {p.providers.map((t) => <div key={t} className="opacity-70">{t}</div>)}
+                    {(n.status?.available || p.core) && <div className="opacity-70">Dory {n.status?.current} → {n.status?.latest}</div>}
+                    {p.manual && <div className="opacity-70">{p.manual.label}</div>}
+                    {p.manual?.detail?.startsWith(MANUAL_URL_PREFIX) && (
+                      <a
+                        href={p.manual.detail}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block font-medium text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                      >
+                        Descargar para Mac
+                      </a>
+                    )}
                   </div>
                 ))}
-                {run.error && <div className="mt-1 text-red-500">{(run.error as Error).message}</div>}
+                {autoRows.length > 0 && (
+                  <div className={hasManual ? "space-y-1 border-t border-white/10 pt-1.5" : "space-y-1"}>
+                    {hasManual && <div className="font-medium opacity-90">Actualización automática</div>}
+                    {autoRows.map(({ n, p }) => (
+                      <div key={`auto-${n.node}`}>
+                        <div className="font-medium opacity-90">{n.name}</div>
+                        {p.core && <div className="opacity-70">Dory {n.status?.current} → {n.status?.latest}</div>}
+                        {p.providers.map((t) => <div key={t} className="opacity-70">{t}</div>)}
+                      </div>
+                    ))}
+                    {hasManual && (
+                      <button
+                        type="button"
+                        onClick={startAuto}
+                        disabled={busy}
+                        className="mt-1 w-full cursor-pointer rounded-md bg-blue-600 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-500 disabled:cursor-default disabled:opacity-50"
+                      >
+                        {autoHasCore ? "Actualizar nodos automáticos" : "Actualizar proveedores"}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
+            {run.error && <div className="px-3 pb-2 text-red-500">{(run.error as Error).message}</div>}
+            {nodeErrors.map((e) => (
+              <div key={e.key} className="px-3 pb-2 text-red-500">
+                <span className="font-medium">{e.name}:</span> {e.message}
+              </div>
+            ))}
           </div>
         </UpdateCard>
       )}

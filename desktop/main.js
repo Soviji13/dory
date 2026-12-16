@@ -195,6 +195,8 @@ const hasWin = () => Boolean(win && !win.isDestroyed());
 // The core downloads the desktop release of its channel when the mesh updates
 // (ADR-016); the app installs it from there as soon as it lands and restarts.
 async function followUpdates(url) {
+  // The app is unsigned, so Squirrel would reject it with the core already stopped.
+  if (process.platform === "darwin") return;
   if (!app.isPackaged || updatesStarted) return;
   updatesStarted = true;
   let dataDir;

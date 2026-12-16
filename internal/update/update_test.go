@@ -46,8 +46,16 @@ func fakeReleases(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 }
 
+func setGOOS(t *testing.T, system string) {
+	t.Helper()
+	prev := goos
+	goos = system
+	t.Cleanup(func() { goos = prev })
+}
+
 func TestRunInAppDoesNotReplace(t *testing.T) {
 	fakeReleases(t)
+	setGOOS(t, "linux")
 	t.Setenv(DesktopEnv, "1")
 	replaced, restarted := false, false
 	replaceCore = func(string) error { replaced = true; return nil }
@@ -57,6 +65,62 @@ func TestRunInAppDoesNotReplace(t *testing.T) {
 	}
 	if replaced || restarted {
 		t.Fatalf("replaced=%v restarted=%v; the app brings the core", replaced, restarted)
+	}
+}
+
+func TestRunMacAppIsManual(t *testing.T) {
+	fakeReleases(t)
+	setGOOS(t, "darwin")
+	t.Setenv(DesktopEnv, "1")
+	providersCalled, replaced, restarted := 0, false, false
+	replaceCore = func(string) error { replaced = true; return nil }
+	u := &Updater{
+		DataDir: t.TempDir(),
+		Active:  func() int { return 0 },
+		Providers: func(context.Context) map[string]string {
+			providersCalled++
+			return nil
+		},
+		Restart: func() { restarted = true },
+	}
+	err := u.run(context.Background(), Options{Providers: true})
+	if err == nil || !strings.Contains(err.Error(), "releases/tag/nightly-1") || !errors.Is(err, errManual) {
+		t.Fatalf("err = %v; want manual instructions with the release URL", err)
+	}
+	if providersCalled != 1 || replaced || restarted {
+		t.Fatalf("providers=%d replaced=%v restarted=%v", providersCalled, replaced, restarted)
+	}
+	if _, statErr := os.Stat(u.DesktopDir()); !os.IsNotExist(statErr) {
+		t.Fatalf("DesktopDir exists: %v", statErr)
+	}
+	st := u.Status(context.Background())
+	if !st.Available || st.State != StateIdle || st.Progress == nil || len(st.Progress.Steps) != 1 {
+		t.Fatalf("status = %+v; want available, idle and one manual step", st)
+	}
+	step := st.Progress.Steps[0]
+	if step.ID != manualStep || step.Status != "pending" || !strings.Contains(step.Detail, "releases/tag/nightly-1") {
+		t.Fatalf("manual step = %+v", step)
+	}
+}
+
+func TestRunMacIndependentCoreReplaces(t *testing.T) {
+	fakeReleases(t)
+	setGOOS(t, "darwin")
+	t.Setenv(DesktopEnv, "")
+	if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".dory", "desktop"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	replaced, restarted := false, false
+	replaceCore = func(string) error { replaced = true; return nil }
+	u := &Updater{DataDir: t.TempDir(), Restart: func() { restarted = true }}
+	if err := u.run(context.Background(), Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if !replaced || !restarted {
+		t.Fatalf("replaced=%v restarted=%v; the independent core updates itself", replaced, restarted)
+	}
+	if _, err := os.Stat(u.DesktopDir()); !os.IsNotExist(err) {
+		t.Fatalf("DesktopDir exists: %v", err)
 	}
 }
 
