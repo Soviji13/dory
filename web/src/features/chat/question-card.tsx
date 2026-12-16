@@ -70,7 +70,12 @@ export function NativeQuestionCard({ m }: { m: Message }) {
 
 // KindIcon tells the questions that stop the agent from those that do not.
 function KindIcon({ blocking }: { blocking: boolean }) {
-  return blocking ? <Pause weight="fill" aria-label="Bloquea" className="size-3.5 shrink-0 text-amber-500" /> : <Clock aria-label="No bloquea" className="size-3.5 shrink-0" />;
+  const label = blocking ? "Bloquea" : "No bloquea";
+  return (
+    <span role="img" aria-label={label} title={label} className="grid size-4 shrink-0 place-items-center">
+      {blocking ? <Pause weight="fill" className="size-3.5 text-amber-500" /> : <Clock className="size-3.5" />}
+    </span>
+  );
 }
 
 const groupLabel = (g: QuestionGroup) => g.questions[0].header || cleanQuestionText(g.questions[0].question);
@@ -97,21 +102,28 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
   const nav = "grid size-7 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 disabled:opacity-30 dark:text-muted dark:hover:bg-raised";
   return (
     <div className="border-b border-slate-200 dark:border-border">
-      {groups.length > 1 && (
-        <div ref={tabs} role="tablist" aria-label="Preguntas pendientes" className="flex gap-1.5 overflow-x-auto px-4 pt-3">
-          {groups.map((g) => {
-            const on = g.id === group.id;
-            return (
-              <button key={g.id} type="button" role="tab" aria-selected={on} disabled={busy} onClick={() => stack.select(g.id)} title={cleanQuestionText(g.questions[0].question)}
-                className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition disabled:opacity-50 ${on ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900" : "border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-border dark:text-text-secondary dark:hover:bg-raised"}`}>
-                <KindIcon blocking={isBlocking(g)} />
-                <span className="max-w-40 truncate">{groupLabel(g)}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <div className="max-h-[45vh] overflow-y-auto px-4 pb-3 pt-3"
+      <div className="flex items-center gap-2 pl-4 pr-3 pt-3">
+        {groups.length > 1 ? (
+          <div ref={tabs} role="tablist" aria-label="Preguntas pendientes" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+            {groups.map((g) => {
+              const on = g.id === group.id;
+              return (
+                <button key={g.id} type="button" role="tab" aria-selected={on} disabled={busy} onClick={() => stack.select(g.id)}
+                  className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition disabled:opacity-50 ${on ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900" : "border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-border dark:text-text-secondary dark:hover:bg-raised"}`}>
+                  <KindIcon blocking={isBlocking(g)} />
+                  <span className="max-w-40 truncate">{groupLabel(g)}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-muted">
+            <KindIcon blocking={!later} /><span className="truncate">{group.questions[0].header || "Pregunta"}</span>
+          </div>
+        )}
+        <button type="button" className={`${nav} shrink-0`} aria-label="Plegar" title="Plegar" disabled={locked} onClick={() => stack.fold(true)}><CaretDown className="size-4" /></button>
+      </div>
+      <div className="max-h-[45vh] overflow-y-auto px-4 pb-3 pt-2"
         onKeyDown={(e) => {
           const n = Number(e.key);
           if (!busy && n >= 1 && n <= (q.options?.length ?? 0) && !(e.target instanceof HTMLTextAreaElement)) {
@@ -119,19 +131,19 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
             stack.choose(q.options![n - 1].label);
           }
         }}>
-        <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-muted">
-          <span className={`flex items-center gap-1.5 ${later ? "" : "text-amber-700 dark:text-amber-400"}`}><KindIcon blocking={!later} />{later ? "No bloquea" : "Bloquea"}</span>
-          {q.header && !(groups.length > 1 && q.header === groupLabel(group)) && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[0.6875rem] dark:bg-raised">{q.header}</span>}
-          {group.failed && <span className="text-red-600 dark:text-red-400">No enviada</span>}
-          <span className="ml-auto flex shrink-0 items-center gap-0.5">
-            {total > 1 && <>
-              <button type="button" className={nav} aria-label="Pregunta anterior" title="Anterior" disabled={step === 0 || busy} onClick={stack.back}><CaretLeft className="size-4" /></button>
-              <span className="tabular-nums">{step + 1}/{total}</span>
-              <button type="button" className={nav} aria-label="Pregunta siguiente" title="Siguiente" disabled={last || busy} onClick={stack.forward}><CaretRight className="size-4" /></button>
-            </>}
-            <button type="button" className={nav} aria-label="Plegar" title="Plegar" disabled={locked} onClick={() => stack.fold(true)}><CaretDown className="size-4" /></button>
-          </span>
-        </div>
+        {(total > 1 || group.failed) && (
+          <div className="mb-1 flex min-h-7 items-center gap-2 text-xs font-medium text-slate-500 dark:text-muted">
+            {q.header && q.header !== group.questions[0].header && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[0.6875rem] dark:bg-raised">{q.header}</span>}
+            {group.failed && <span className="text-red-600 dark:text-red-400">No enviada</span>}
+            {total > 1 && (
+              <span className="ml-auto flex shrink-0 items-center gap-0.5">
+                <button type="button" className={nav} aria-label="Pregunta anterior" title="Anterior" disabled={step === 0 || busy} onClick={stack.back}><CaretLeft className="size-4" /></button>
+                <span className="tabular-nums">{step + 1}/{total}</span>
+                <button type="button" className={nav} aria-label="Pregunta siguiente" title="Siguiente" disabled={last || busy} onClick={stack.forward}><CaretRight className="size-4" /></button>
+              </span>
+            )}
+          </div>
+        )}
         <p className="mb-1.5 text-[0.9375rem] font-medium text-slate-900 dark:text-white">{cleanQuestionText(q.question)}</p>
         {!!q.options?.length && (
           <div role={multi ? "group" : "radiogroup"} aria-label={cleanQuestionText(q.question)} className="-mx-2 space-y-0.5">
