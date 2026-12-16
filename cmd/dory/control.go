@@ -361,7 +361,7 @@ func desktopApp() *exec.Cmd {
 	if self, err := os.Executable(); err == nil {
 		if resources := filepath.Dir(filepath.Dir(self)); filepath.Base(resources) == "resources" || filepath.Base(resources) == "Resources" {
 			root := filepath.Dir(resources)
-			paths = append(paths, filepath.Join(root, "Dory.exe"), filepath.Join(root, "dory-desktop"), filepath.Join(filepath.Dir(root), "MacOS", "Dory"))
+			paths = append(paths, filepath.Join(root, "Dory.exe"), filepath.Join(root, "dory-desktop"))
 		}
 	}
 	switch runtime.GOOS {
@@ -372,6 +372,20 @@ func desktopApp() *exec.Cmd {
 		}
 		paths = append(paths, filepath.Join(local, "Programs", "Dory", "Dory.exe"), filepath.Join(os.Getenv("ProgramFiles"), "Dory", "Dory.exe"))
 	case "darwin":
+		if self, err := os.Executable(); err == nil {
+			if resolved, err := filepath.EvalSymlinks(self); err == nil {
+				bin := filepath.Dir(resolved)
+				resources := filepath.Dir(bin)
+				contents := filepath.Dir(resources)
+				pkg := filepath.Dir(contents)
+				if filepath.Base(resolved) == "dory" && filepath.Base(bin) == "bin" && filepath.Base(resources) == "Resources" && filepath.Base(contents) == "Contents" && strings.HasSuffix(filepath.Base(pkg), ".app") {
+					exe := filepath.Join(contents, "MacOS", "Dory")
+					if info, err := os.Stat(exe); err == nil && !info.IsDir() {
+						return exec.Command("open", "-a", pkg)
+					}
+				}
+			}
+		}
 		for _, app := range []string{"/Applications/Dory.app", filepath.Join(home, "Applications", "Dory.app")} {
 			if _, err := os.Stat(app); err == nil {
 				return exec.Command("open", "-a", app)

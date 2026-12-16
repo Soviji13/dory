@@ -473,7 +473,7 @@ ipcMain.on("tunnel:write", (e, id, data) => { if (fromUI(e)) sockets.get(id)?.wr
 ipcMain.on("tunnel:end", (e, id) => { if (fromUI(e)) sockets.get(id)?.destroy(); });
 
 // Started at sign-in, the app runs in the background without a window.
-const hidden = process.argv.includes("--hidden");
+let hidden = process.argv.includes("--hidden");
 let quitting = false;
 let tray;
 
@@ -522,11 +522,56 @@ function integrateAppImage() {
   } catch {}
 }
 
-// The app opens with the session, in the background. Linux has no login
-// items in Electron, so it gets an autostart entry.
+// macOS keeps its own menu: without one it loses the native shortcuts.
+function applicationMenu() {
+  if (process.platform !== "darwin") return null;
+  return Menu.buildFromTemplate([
+    {
+      label: "Dory",
+      submenu: [
+        { label: "Acerca de Dory", role: "about" },
+        { type: "separator" },
+        { label: "Ocultar Dory", role: "hide" },
+        { label: "Ocultar los demás", role: "hideOthers" },
+        { label: "Mostrar todo", role: "unhide" },
+        { type: "separator" },
+        { label: "Salir de Dory", role: "quit" },
+      ],
+    },
+    {
+      label: "Edición",
+      submenu: [
+        { label: "Deshacer", role: "undo" },
+        { label: "Rehacer", role: "redo" },
+        { type: "separator" },
+        { label: "Cortar", role: "cut" },
+        { label: "Copiar", role: "copy" },
+        { label: "Pegar", role: "paste" },
+        { label: "Seleccionar todo", role: "selectAll" },
+      ],
+    },
+    {
+      label: "Ventana",
+      submenu: [
+        { label: "Minimizar", role: "minimize" },
+        { label: "Cerrar", role: "close" },
+        { type: "separator" },
+        { label: "Traer todo al frente", role: "front" },
+      ],
+    },
+  ]);
+}
+
+// The app opens with the session, in the background. macOS marks the launch
+// as opened at login; Linux has no login items in Electron, so it gets an
+// autostart entry.
 function startAtLogin() {
   if (!app.isPackaged) return;
-  if (process.platform !== "linux") {
+  if (process.platform === "darwin") {
+    app.setLoginItemSettings({ openAtLogin: true });
+    return;
+  }
+  if (process.platform === "win32") {
     app.setLoginItemSettings({ openAtLogin: true, args: ["--hidden"] });
     return;
   }
@@ -556,7 +601,10 @@ if (!app.requestSingleInstanceLock()) {
     coreStopping ??= stopCoreAndWait().then(() => { core = undefined; app.quit(); });
   });
   app.whenReady().then(() => {
-    Menu.setApplicationMenu(null);
+    Menu.setApplicationMenu(applicationMenu());
+    if (process.platform === "darwin" && !devURL && app.isPackaged) {
+      if (app.getLoginItemSettings().wasOpenedAtLogin) hidden = true;
+    }
     createTray();
     startAtLogin();
     integrateAppImage();
