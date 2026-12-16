@@ -26,7 +26,8 @@ export function TerminalPanel({ threadId, tab, id, active, onId }: { threadId: s
     const el = host.current!;
     const term = new Terminal({
       cursorBlink: true, scrollback: 5000, fontSize: fontSize("terminal"), fontFamily: terminalFont(), theme: terminalTheme(),
-      allowProposedApi: false, macOptionIsMeta: true, rightClickSelectsWord: true,
+      // Option enters symbols on international keyboards instead of acting as Meta.
+      allowProposedApi: false, macOptionIsMeta: false, rightClickSelectsWord: true,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);

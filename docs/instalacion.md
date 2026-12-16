@@ -31,6 +31,20 @@ curl -fL -o ~/.local/bin/dory "https://github.com/migueel15/dory/releases/downlo
 chmod +x ~/.local/bin/dory && dory restart
 ```
 
+### La orden `dory` en macOS
+
+En macOS, la app deja la CLI en `~/.local/bin/dory` y respeta las instalaciones independientes. El `PATH` de las terminales externas se mantiene intacto. Para consultar el estado del nodo, ejecuta la CLI por su ruta completa.
+
+```sh
+"$HOME/.local/bin/dory" status
+```
+
+Para usar `dory` por su nombre, añade la carpeta al `PATH` de la terminal actual con `export PATH="$PATH:$HOME/.local/bin"`, o escribe esa misma línea manualmente en tu perfil de zsh si lo prefieres. No hace falta `sudo` ni crear enlaces globales.
+
+Al abrirse desde Finder, la app añade al final de su propio `PATH` las carpetas `~/.local/bin`, `/opt/homebrew/bin`, `/opt/homebrew/sbin`, `/usr/local/bin` y `/usr/local/sbin`, sin ejecutar perfiles de shell.
+
+En la terminal integrada, Option permite escribir símbolos según la distribución del teclado. Para enviar Meta+B o Meta+F, pulsa Esc y después `b` o `f`.
+
 ### Navegador de los hilos
 
 El navegador de los hilos usa Chromium sin interfaz en el nodo. Si defines `DORY_CHROMIUM`, Dory usa esa ruta. En caso contrario, busca `chromium`, `chromium-browser`, `google-chrome-stable`, `google-chrome` o `chrome` en el `PATH`. Después comprueba las carpetas habituales de Windows o, en macOS, `/Applications` y `~/Applications`. En Mac reconoce Chrome, Chromium, Edge y Brave. Si no encuentra ninguno, intenta descargar Chrome Headless Shell. También puedes instalar Chromium con `sudo pacman -S chromium` en Arch o `sudo apt install chromium` en Debian y Ubuntu.

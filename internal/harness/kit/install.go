@@ -26,6 +26,10 @@ func installDirs() []string {
 			filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "OpenAI", "Codex", "bin"),
 			filepath.Join(os.Getenv("APPDATA"), "npm"))
 	}
+	if runtime.GOOS == "darwin" {
+		// Homebrew on Apple Silicon and on Intel.
+		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin")
+	}
 	return dirs
 }
 
