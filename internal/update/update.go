@@ -28,8 +28,22 @@ import (
 // Repo publishes the releases.
 const Repo = "migueel15/dory"
 
+// goos is the platform this package runs on; tests replace it.
+var goos = runtime.GOOS
+
 // checkTTL keeps the last read of the latest release; each read asks GitHub.
 const checkTTL = 5 * time.Minute
+
+const manualStep = "manual"
+
+const manualLabel = "En macOS, la app de escritorio se actualiza a mano. Descarga el DMG para tu Mac, sal de Dory desde la barra de menús y sustituye la app en Aplicaciones. El nodo sigue en marcha hasta que salgas."
+
+// errManual marks a desktop app that updates by hand, with its instructions.
+var errManual = errors.New(manualLabel)
+
+func releaseURL(tag string) string {
+	return "https://github.com/" + Repo + "/releases/tag/" + url.PathEscape(tag)
+}
 
 // States of a node update.
 const (
@@ -72,7 +86,8 @@ type Status struct {
 	ActiveTurns int    `json:"active_turns"`
 	State       string `json:"state"`
 	Error       string `json:"error,omitempty"`
-	// Progress reports the current step and percentage while State is updating.
+	// Progress reports the current step and percentage while State is updating,
+	// or the manual step on macOS while the desktop app updates by hand.
 	Progress *Progress `json:"progress,omitempty"`
 	// Providers are the harnesses of this node and the release npm offers.
 	Providers []ProviderVersion `json:"providers"`
@@ -119,6 +134,7 @@ type Updater struct {
 	tag      string
 	checked  time.Time
 	progress *Progress
+	manual   bool
 }
 
 func (u *Updater) setProgress(percent int, steps []Step) {
@@ -198,6 +214,14 @@ func (u *Updater) Status(ctx context.Context) Status {
 	if u.latest != "" {
 		st.Latest = short(u.latest)
 		st.Available = u.latest != info.Revision
+		if st.Available && inMacApp() && st.State != StateUpdating {
+			st.Progress = &Progress{Percent: 0, Steps: []Step{{
+				ID:     manualStep,
+				Label:  manualLabel,
+				Detail: releaseURL(u.tag),
+				Status: "pending",
+			}}}
+		}
 	}
 	u.mu.Unlock()
 	return st
@@ -233,7 +257,7 @@ func (u *Updater) Start(opts Options) error {
 		err := u.run(context.Background(), opts)
 		u.mu.Lock()
 		defer u.mu.Unlock()
-		if err != nil {
+		if err != nil && !errors.Is(err, errManual) {
 			log.Printf("update: %v", err)
 			u.state, u.err, u.progress = StateFailed, err.Error(), nil
 			return
@@ -259,6 +283,7 @@ func (u *Updater) Apply(ctx context.Context, opts Options) error {
 	if version.Channel == "dev" {
 		return ErrDev
 	}
+	u.manual = macAppCLI()
 	return u.run(ctx, opts)
 }
 
@@ -266,9 +291,10 @@ func (u *Updater) run(ctx context.Context, opts Options) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 
+	manual := u.manual || inMacApp()
 	inApp := os.Getenv(DesktopEnv) != ""
 	hasCore := version.Channel != "dev"
-	hasDesktop := inApp || desktopInstalled()
+	hasDesktop := goos != "darwin" && (inApp || desktopInstalled())
 
 	var steps []Step
 	if opts.Providers && u.Providers != nil {
@@ -276,12 +302,14 @@ func (u *Updater) run(ctx context.Context, opts Options) error {
 	}
 	if hasCore {
 		steps = append(steps, Step{ID: "check", Label: "Comprobando actualización", Status: "pending"})
-		steps = append(steps, Step{ID: "download", Label: "Descargando actualización", Status: "pending"})
-		if hasDesktop {
-			steps = append(steps, Step{ID: "stage", Label: "Preparando archivos", Status: "pending"})
-			steps = append(steps, Step{ID: "verify", Label: "Verificando paquete", Status: "pending"})
+		if !manual {
+			steps = append(steps, Step{ID: "download", Label: "Descargando actualización", Status: "pending"})
+			if hasDesktop {
+				steps = append(steps, Step{ID: "stage", Label: "Preparando archivos", Status: "pending"})
+				steps = append(steps, Step{ID: "verify", Label: "Verificando paquete", Status: "pending"})
+			}
+			steps = append(steps, Step{ID: "restart", Label: "Reiniciando Dory", Status: "pending"})
 		}
-		steps = append(steps, Step{ID: "restart", Label: "Reiniciando Dory", Status: "pending"})
 	}
 	u.setProgress(0, steps)
 
@@ -308,6 +336,13 @@ func (u *Updater) run(ctx context.Context, opts Options) error {
 		return providerError(notes)
 	}
 	u.updateStep("check", "done", fmt.Sprintf("Dory %s → %s", info.Short, short(sha)), 20)
+
+	if manual {
+		if err = providerError(notes); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w %s", errManual, releaseURL(tag))
+	}
 
 	dir := filepath.Join(u.DataDir, "updates")
 	if err = os.MkdirAll(dir, 0o700); err != nil {
@@ -565,6 +600,42 @@ func (p *progressReader) Read(b []byte) (int, error) {
 		}
 	}
 	return n, err
+}
+
+// inMacApp reports whether the core runs as the child of the macOS desktop app.
+func inMacApp() bool {
+	return goos == "darwin" && os.Getenv(DesktopEnv) != ""
+}
+
+// macAppCLI reports whether this binary is the CLI copy installed by the
+// macOS desktop app, without a launchd service of its own.
+func macAppCLI() bool {
+	if goos != "darwin" {
+		return false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	if _, err = os.Stat(filepath.Join(home, ".dory", "desktop", "cli-managed")); err != nil {
+		return false
+	}
+	if _, err = os.Stat(filepath.Join(home, "Library", "LaunchAgents", "net.dorlab.dory.plist")); !os.IsNotExist(err) {
+		return false
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	selfInfo, err := os.Stat(self)
+	if err != nil {
+		return false
+	}
+	installed, err := os.Stat(filepath.Join(home, ".local", "bin", "dory"))
+	if err != nil {
+		return false
+	}
+	return os.SameFile(selfInfo, installed)
 }
 
 // desktopAssets are the files electron-updater needs on this system.

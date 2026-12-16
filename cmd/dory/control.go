@@ -257,7 +257,17 @@ func serviceCtl(action string) error {
 		}
 		return cmdexec.Command("systemctl", "--user", action, unitName).Run()
 	case "darwin":
+		if action == "status" {
+			out, err := cmdexec.Command("launchctl", "list", "net.dorlab.dory").Output()
+			if err != nil || !strings.Contains(string(out), fmt.Sprintf("\"PID\" = %d;", os.Getpid())) {
+				return errors.New(i18n.Text("cli.servicio_no_esta_instalado"))
+			}
+			return nil
+		}
 		plist := filepath.Join(os.Getenv("HOME"), "Library", "LaunchAgents", "net.dorlab.dory.plist")
+		if _, err := os.Stat(plist); err != nil {
+			return errors.New(i18n.Text("cli.servicio_no_esta_instalado"))
+		}
 		verb := map[string]string{"start": "load", "stop": "unload", "restart": "load"}[action]
 		if action == "restart" {
 			cmdexec.Command("launchctl", "unload", plist).Run()
@@ -481,7 +491,7 @@ func pair(base, dataDir string, args []string) error {
 // exits with an error and systemd or launchd start it again; otherwise a
 // detached `dory restart` stops this process and starts the new one.
 func restartSelf() {
-	if serviceCtl("status") == nil || runtime.GOOS == "darwin" {
+	if serviceCtl("status") == nil {
 		os.Exit(3)
 	}
 	self, err := os.Executable()
