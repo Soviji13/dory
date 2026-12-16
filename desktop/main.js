@@ -16,6 +16,15 @@ if (process.platform === "linux") {
   const props = "application.name=Dory application.icon_name=dory media.name=Dory";
   process.env.PULSE_PROP = process.env.PULSE_PROP ? `${process.env.PULSE_PROP} ${props}` : props;
 }
+// Apps opened from Finder inherit a reduced PATH; keep the existing entries
+// first and append these folders at the end.
+if (process.platform === "darwin") {
+  const dirs = (process.env.PATH || "/usr/bin:/bin:/usr/sbin:/sbin").split(":");
+  for (const dir of [path.join(os.homedir(), ".local", "bin"), "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin"]) {
+    if (!dirs.includes(dir)) dirs.push(dir);
+  }
+  process.env.PATH = dirs.join(":");
+}
 if (process.platform === "win32") app.setAppUserModelId("net.dorlab.dory");
 
 // DORY_DESKTOP_URL opens the window over another core, such as the dev
@@ -65,9 +74,10 @@ async function migrateCore() {
   try { fs.rmSync(managed, { force: true }); } catch {}
 }
 
-// installCLI leaves the dory command of the app on PATH: a copy in
-// ~/.local/bin on Linux and macOS (an AppImage mounts elsewhere each run),
-// and the app's own folder in the user PATH on Windows.
+// installCLI leaves a copy of the dory command in ~/.local/bin on Linux and
+// macOS (an AppImage mounts elsewhere each run). Copying it on macOS does not
+// change the PATH of an external terminal. On Windows it adds the app's own
+// folder to the user PATH.
 async function installCLI() {
   if (!app.isPackaged || !fs.existsSync(bundled)) return;
   if (process.platform === "win32") {
