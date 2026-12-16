@@ -1,4 +1,4 @@
-import { ChartBar,DotsThreeCircle,Files,Gear,GitPullRequest,HardDrives,House,IconContext,Kanban,Moon,Plugs,SignOut,Sun,X } from "@phosphor-icons/react";
+import { ChartBar,Code,DotsThreeCircle,Files,Gear,GitPullRequest,HardDrives,House,IconContext,Kanban,Moon,Plugs,SignOut,Sun,X } from "@phosphor-icons/react";
 import { QueryClient,useQueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { Link,Outlet,RouterProvider,createRootRoute,createRoute,createRouter,lazyRouteComponent,redirect,useLocation,useNavigate } from "@tanstack/react-router";
@@ -169,7 +169,7 @@ function Layout() {
   useEffect(() => { if (expired) forget(qc); }, [expired, qc]);
   useLiveUpdates(!!me.data);
   // The board, threads and pull requests need the full width.
-  const wide = useLocation({ select: (l) => l.pathname.startsWith("/threads") || /^\/github\/[^/]+\/[^/]+\/(pulls|issues)\//.test(l.pathname) || l.pathname === "/tasks" });
+  const wide = useLocation({ select: (l) => l.pathname.startsWith("/threads") || /^\/github\/[^/]+\/[^/]+\/(pulls|issues)\//.test(l.pathname) || l.pathname === "/tasks" || l.pathname === "/editor" });
   // Threads that wait for the user show as a count on their link.
   const threads = useThreadsAttention({ enabled: !!me.data, refetchInterval: 60_000 });
   const attention = (threads.data ?? []).filter(needsAttention).length;
@@ -267,16 +267,18 @@ function Layout() {
       <Link to="/github" className={railLink} aria-label="GitHub" title="GitHub"><GitPullRequest weight="duotone" className={railIco} aria-hidden="true" /></Link>
 
       <Link to="/artifacts" className={railLink} aria-label="Artefactos" title="Artefactos"><Files weight="duotone" className={railIco} aria-hidden="true" /></Link>
+      <Link to="/editor" className={railLink} aria-label="Editor" title="Editor del proyecto"><Code weight="duotone" className={railIco} aria-hidden="true" /></Link>
       <Link to="/connectors" className={railLink} aria-label="Conectores" title="Conectores"><Plugs weight="duotone" className={railIco} aria-hidden="true" /></Link>
       <Link to="/usage" className={railLink} aria-label="Uso" title="Uso"><ChartBar weight="duotone" className={railIco} aria-hidden="true" /></Link>
     </>
   );
   // Phone tabs: the main sections are one tap away; the rest sits under "Más".
   const tab = "outline-none flex h-14 flex-col items-center justify-center gap-0.5 text-[0.6875rem] font-medium text-slate-500 dark:text-muted [&.active]:text-slate-900 dark:[&.active]:text-white";
-  const moreActive = path.startsWith("/usage") || path.startsWith("/artifacts") || path.startsWith("/connectors");
+  const moreActive = path.startsWith("/usage") || path.startsWith("/artifacts") || path.startsWith("/connectors") || path.startsWith("/editor");
   const moreLinks = (
     <>
       <Link to="/artifacts" className={link}><Files weight="duotone" className={ico} aria-hidden="true" />Artefactos</Link>
+      <Link to="/editor" className={link}><Code weight="duotone" className={ico} aria-hidden="true" />Editor</Link>
       <Link to="/connectors" className={link}><Plugs weight="duotone" className={ico} aria-hidden="true" />Conectores</Link>
       <Link to="/usage" className={link}><ChartBar weight="duotone" className={ico} aria-hidden="true" />Uso</Link>
     </>
@@ -388,6 +390,7 @@ const pages = {
   instructions: () => import("./pages/instructions"),
   connectors: () => import("./pages/connectors"),
   artifacts: () => import("./pages/artifacts"),
+  editor: () => import("./pages/editor"),
   crud: () => import("./pages/crud"),
 };
 const ThreadView = lazyRouteComponent(pages.thread, "ThreadView");
@@ -402,6 +405,7 @@ const Skills = lazyRouteComponent(pages.skills, "Skills");
 const Instructions = lazyRouteComponent(pages.instructions, "Instructions");
 const Connectors = lazyRouteComponent(pages.connectors, "Connectors");
 const Artifacts = lazyRouteComponent(pages.artifacts, "Artifacts");
+const Editor = lazyRouteComponent(pages.editor, "Editor");
 const ArtifactView = lazyRouteComponent(pages.artifacts, "ArtifactView");
 const Environments = lazyRouteComponent(pages.crud, "Environments");
 const Memories = lazyRouteComponent(pages.crud, "Memories");
@@ -426,6 +430,7 @@ const routeTree = root.addChildren([
   createRoute({ getParentRoute: () => root, path: "/instructions", component: Instructions }),
   createRoute({ getParentRoute: () => root, path: "/connectors", component: Connectors }),
   createRoute({ getParentRoute: () => root, path: "/artifacts", component: Artifacts }),
+  createRoute({ getParentRoute: () => root, path: "/editor", component: Editor }),
   createRoute({ getParentRoute: () => root, path: "/artifacts/$id", component: ArtifactView, validateSearch: (s: Record<string, unknown>): { new?: boolean } => ({ new: s.new === true || undefined }) }),
   createRoute({ getParentRoute: () => root, path: "/github", component: Github }),
   createRoute({ getParentRoute: () => root, path: "/github/$owner/$repo/$kind/$number", component: GithubView }),
