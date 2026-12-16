@@ -18,7 +18,7 @@ export function Editor() {
 
   if (effectiveId) {
     return (
-      <div className="flex h-[calc(100dvh_-_4rem_-_1px_-_var(--tabbar))] min-h-0 flex-col sm:h-[calc(100dvh-3rem-2px)]">
+      <div className="flex h-[calc(100dvh_-_3rem_-_1px_-_var(--tabbar))] min-h-0 flex-col sm:h-[calc(100dvh-1rem-2px)]">
         <FilesPanel scope={projectScope(effectiveId)} active title={project?.name ?? "Proyecto"} onBack={back} />
       </div>
     );
