@@ -39,9 +39,15 @@ El perfil (cookies y sesiones) se guarda en `browser-profile/` dentro del direct
 
 ## App de escritorio
 
-La app de Electron está en `desktop/` y lleva el binario dentro. Basta con instalarla: al abrirla por primera vez copia su núcleo a `~/.local/bin/dory` (en Windows, `%LOCALAPPDATA%\Dory\bin\dory.exe`) y lo deja como servicio de usuario (`dory service install`), así que el núcleo sigue en marcha al cerrar la ventana y arranca con la sesión. Si ya había un `dory` instalado por otra vía, la app lo respeta. En las siguientes versiones actualiza el núcleo que instaló ella. Al cerrar la ventana, la app sigue en segundo plano con un icono en la bandeja del sistema (en Linux necesita un panel con StatusNotifierItem, como KDE, Waybar o Quickshell; en GNOME, la extensión AppIndicator); se abre desde ahí y se cierra con **Salir**. Arranca oculta al iniciar sesión, así que el móvil y la malla siempre encuentran el nodo. Con el AppImage, además, instala su icono y la entrada `~/.local/share/applications/dory.desktop`, para que Dory aparezca con su icono en el lanzador de aplicaciones, y enlaza `~/.local/bin/Dory.AppImage` para que `dory open` y el lanzador abran la app.
+La app de Electron incluye su propio núcleo y lo ejecuta como proceso hijo. Al cerrar la ventana, Dory sigue en segundo plano. Para detener la app y el núcleo que gestiona, elige **Salir** en el menú del icono de Dory. En Linux hace falta un panel con StatusNotifierItem, como KDE, Waybar o Quickshell, o la extensión AppIndicator de GNOME.
+
+En Linux y macOS, la app deja una copia de la CLI en `~/.local/bin/dory` si esa ruta no contiene una instalación independiente. En Windows añade a la ruta de búsqueda la carpeta del ejecutable incluido.
+
+Para generar el AppImage localmente en Linux, desde la raíz del repositorio, prepara primero la interfaz web y el núcleo.
 
 ```sh
+(cd web && npm ci --include=dev && npm run build)
+mkdir -p desktop/bin
 go build -o desktop/bin/dory ./cmd/dory
 cd desktop && npm ci && npm run dist
 ```
@@ -50,7 +56,31 @@ En Windows, el instalador pide permiso de administrador una vez para abrir en el
 
 El AppImage se publica siempre como `Dory.AppImage`, sin versión. Guárdalo con ese nombre (por ejemplo en `~/Apps/Dory.AppImage`): las actualizaciones reemplazan ese mismo fichero, así que el lanzador, el arranque con la sesión y `dory open` siguen apuntando a la misma ruta. Con una versión en el nombre, el actualizador lo renombraría en cada versión.
 
-Genera AppImage en Linux (el único formato que se actualiza solo), .dmg en macOS e instalador NSIS en Windows. Las releases de GitHub las publican ya hechas.
+### Instalación y actualización en macOS
+
+En las [versiones de Dory](https://github.com/migueel15/dory/releases) elige el DMG que corresponde al procesador de tu Mac.
+
+| Procesador | Archivo |
+|---|---|
+| Apple Silicon | `Dory-<versión>-arm64-mac.dmg` |
+| Intel | `Dory-<versión>-x64-mac.dmg` |
+
+Para actualizar, espera a que terminen los turnos y elige **Salir** en el menú de Dory de la barra de menús. Abre el DMG, copia Dory a `/Applications`, sustituye la versión anterior si la hay y abre la aplicación desde esa carpeta.
+
+Los paquetes de macOS se distribuyen sin firma Developer ID ni notarización de Apple. Si macOS bloquea la apertura, comprueba el origen de la descarga y consulta la [guía de seguridad de Apple](https://support.apple.com/es-es/guide/mac-help/mh40616/mac).
+
+Para generar ambas variantes localmente, usa un árbol limpio en macOS. El archivo compartido `desktop/bin/dory` de una compilación anterior podría sobrescribir el núcleo específico de cada arquitectura. Ejecuta los comandos desde la raíz del repositorio.
+
+```sh
+(cd web && npm ci --include=dev && npm run build)
+mkdir -p out
+CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -o out/dory-darwin-amd64 ./cmd/dory
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o out/dory-darwin-arm64 ./cmd/dory
+mkdir -p desktop/bin/x64 desktop/bin/arm64
+install -m 755 out/dory-darwin-amd64 desktop/bin/x64/dory
+install -m 755 out/dory-darwin-arm64 desktop/bin/arm64/dory
+cd desktop && npm ci && npx electron-builder --mac --x64 --arm64 --publish never
+```
 
 ## App de Android
 
