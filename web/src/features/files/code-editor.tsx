@@ -29,6 +29,8 @@ import { emitCodeSelection, registerCodeSelectionSource, type CodeRef } from "..
 
 export type CodeEditorProps = {
   path: string;
+  // Cache key for this file's editor state memento (scope + path). Defaults to path.
+  stateId?: string;
   value: string;
   readOnly?: boolean;
   vimEnabled: boolean;
@@ -450,6 +452,26 @@ function computeMinimalChange(prev: string, next: string) {
 let vimExRegistered = false;
 const vimCallbacks = new WeakMap<EditorView, { onSave: () => void; onClose?: () => void }>();
 
+// Per-file EditorState mementos (document + selection + undo history),
+// keyed by the caller's stateId (scope + path). Module-level so they
+// survive view remounts while switching tabs; FilesPanel purges an entry
+// when its tab closes, so reopening starts from disk with no resurrections.
+const editorStateCache = new Map<string, EditorState>();
+
+export function purgeEditorState(id: string) {
+  editorStateCache.delete(id);
+}
+
+function cacheEditorState(id: string, state: EditorState) {
+  editorStateCache.delete(id);
+  editorStateCache.set(id, state);
+  while (editorStateCache.size > 50) {
+    const oldest = editorStateCache.keys().next().value;
+    if (oldest === undefined) break;
+    editorStateCache.delete(oldest);
+  }
+}
+
 function ensureVimExCommands() {
   if (vimExRegistered) return;
   vimExRegistered = true;
@@ -473,6 +495,7 @@ function ensureVimExCommands() {
 
 export default function CodeEditor({
   path,
+  stateId,
   value,
   readOnly = false,
   vimEnabled,
@@ -501,7 +524,7 @@ export default function CodeEditor({
   const vimEnabledRef = useRef(vimEnabled);
   const lastSelectionKeyRef = useRef<string | null>(null);
   const lastEmittedRef = useRef(value);
-  const stateCacheRef = useRef(new Map<string, EditorState>());
+  const cacheKey = stateId ?? path;
   const viewStateRef = useRef(
     new Map<string, { anchor: number; head: number; scrollTop: number }>(),
   );
@@ -549,7 +572,7 @@ export default function CodeEditor({
       onSelectionChangeRef.current?.(selection);
     };
 
-    const cachedState = stateCacheRef.current.get(path);
+    const cachedState = editorStateCache.get(cacheKey);
     const state = cachedState
       ? cachedState.update({
           effects: [
@@ -628,7 +651,7 @@ export default function CodeEditor({
 
     return () => {
       const selection = view.state.selection.main;
-      stateCacheRef.current.set(path, view.state);
+      cacheEditorState(cacheKey, view.state);
       viewStateRef.current.set(path, {
         anchor: selection.anchor,
         head: selection.head,
