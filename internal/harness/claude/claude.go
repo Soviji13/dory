@@ -54,6 +54,7 @@ func (c Claude) Detect(ctx context.Context) harness.Status {
 		},
 	}
 	if ok {
+		c.renew(ctx)
 		if models := claudeModels(ctx, c.bin(), c.Environ()); len(models) > 0 {
 			status.Models, status.Catalog = models, true
 		}
@@ -131,6 +132,7 @@ func (c Claude) Start(ctx context.Context, t harness.Turn) (harness.Session, err
 	key := strings.Join([]string{t.Model, t.Effort, fmt.Sprint(t.FullAccess), fmt.Sprint(t.Tools), t.Dir, c.Home, t.MCPURL, t.Instructions}, "\x00")
 	p := kit.ReuseStdio(c.pool, t.ThreadID, c.ID(), key)
 	if p == nil {
+		c.renew(ctx)
 		cmd := kit.ProviderCommand(context.Background(), t.ThreadID, c.bin(), args...)
 		cmd.Dir = t.Dir
 		// ask_user waits for the user, so an MCP call may take long (ms).

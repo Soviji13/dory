@@ -20,9 +20,10 @@ import (
 // stays open for the next turn of the thread (see live.go), which only
 // starts a turn, so what the agent left running survives.
 func (c Codex) Start(ctx context.Context, t harness.Turn) (harness.Session, error) {
-	key := strings.Join([]string{t.Model, fmt.Sprint(t.FullAccess), fmt.Sprint(t.Tools), t.Dir, c.Home, t.MCPURL}, "\x00")
+	key := strings.Join([]string{t.Model, fmt.Sprint(t.FullAccess), fmt.Sprint(t.Tools), t.Dir, c.Home, t.MCPURL, c.signedAccount()}, "\x00")
 	p := kit.ReuseStdio(c.pool, t.ThreadID, c.ID(), key)
 	if p == nil {
+		c.renew(ctx)
 		args := []string{"app-server", "--enable", "default_mode_request_user_input"}
 		cmd := kit.ProviderCommand(context.Background(), t.ThreadID, c.bin(), args...)
 		cmd.Dir = t.Dir

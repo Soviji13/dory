@@ -43,6 +43,7 @@ func (c Codex) Detect(ctx context.Context) harness.Status {
 		Models: []harness.Model{{Slug: "gpt-6.2-sol", Name: "GPT-6.2-Sol", Efforts: efforts}},
 	}
 	if ok {
+		c.renew(ctx)
 		if models := codexModels(ctx, c.bin(), c.Environ()); len(models) > 0 {
 			status.Models, status.Catalog = models, true
 		}
