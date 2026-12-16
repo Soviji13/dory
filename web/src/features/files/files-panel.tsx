@@ -10,6 +10,7 @@ import {
   GitDiff,
   Lightbulb,
   MagnifyingGlass,
+  Warning,
   X,
 } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
@@ -21,6 +22,7 @@ import { useLaunchForm } from "../composer/launch-picker";
 import { fileBuffers, useThreadBuffers } from "../../lib/files/buffers";
 import { makeFilesClient } from "../../lib/files/client";
 import { FileEventsClient } from "../../lib/files/events";
+import { purgeEditorState } from "../../lib/files/editor-state-cache";
 import { scopeKey, type FilesScope } from "../../lib/files/scope";
 import { baseName } from "../../lib/files/tree";
 import { useEditorVim } from "../../lib/files/vim";
@@ -71,10 +73,12 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
   const [askDone, setAskDone] = useState<string | null>(null);
   const [splitSide, setSplitSide] = useState<"left" | "right">("right");
   const [dropSide, setDropSide] = useState<"left" | "right" | null>(null);
+  const [saveConflictPath, setSaveConflictPath] = useState<string | null>(null);
 
   const activeFile = state.active ? state.files[state.active] : undefined;
   const splitFile = state.split && state.split !== state.active ? state.files[state.split] : undefined;
   const activeSelection = activeFile ? (selections[activeFile.path] ?? null) : null;
+  const conflictFile = saveConflictPath ? state.files[saveConflictPath] : undefined;
 
   const statusQuery = useQuery({
     queryKey: qk.fsStatus(key),
@@ -108,6 +112,21 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
           path,
           err instanceof Error ? err.message : "No se pudo leer el archivo",
         );
+      }
+    },
+    [client, key],
+  );
+
+  // Re-reads a file from disk and records it as the known disk content
+  // without touching the buffer text (dirty is recomputed against it).
+  const probeDisk = useCallback(
+    async (path: string) => {
+      try {
+        const f = await client.read(path);
+        fileBuffers.diskProbed(key, path, { content: f.content, version: f.version });
+        return fileBuffers.get(key).files[path];
+      } catch {
+        return undefined;
       }
     },
     [client, key],
@@ -177,15 +196,41 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
         if (ev.type === "changed" || ev.type === "created") {
           if (fileBuffers.isOwnSave(key, ev.path)) return;
           if (!cur.dirty) {
+            // Clean buffer: sync to the new disk content.
             void loadFile(ev.path, true);
           } else {
-            fileBuffers.diskChanged(key, ev.path);
+            // Dirty buffer: record what is on disk now (banner + save gate).
+            void probeDisk(ev.path);
           }
         }
       },
     });
     return () => events.close();
-  }, [client, key, qc, loadFile]);
+  }, [client, key, qc, loadFile, probeDisk]);
+
+  // When the SSE watcher overflows into polling mode, keep clean buffers
+  // synced by probing the visible files for a newer disk version.
+  useEffect(() => {
+    if (!polling || !active) return;
+    const tick = async () => {
+      const s = fileBuffers.get(key);
+      for (const p of [s.active, s.split]) {
+        if (!p) continue;
+        const cur = s.files[p];
+        if (!cur || cur.dirty || cur.loading) continue;
+        try {
+          const f = await client.read(p);
+          if (f.version !== cur.version) void loadFile(p, true);
+        } catch {
+          // Removed or unreadable: the SSE/error states surface it.
+        }
+      }
+    };
+    const t = window.setInterval(() => {
+      void tick();
+    }, 5000);
+    return () => window.clearInterval(t);
+  }, [polling, active, key, client, loadFile]);
 
   // Warn on window unload if any file has unsaved changes.
   useEffect(() => {
@@ -211,8 +256,8 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
         void qc.invalidateQueries({ queryKey: qk.fsStatus(key) });
       } catch (err) {
         if (err instanceof ApiError && err.code === "revision_conflict") {
-          const diskVer = typeof err.params?.version === "string" ? err.params.version : undefined;
-          fileBuffers.diskChanged(key, f.path, diskVer);
+          const probed = await probeDisk(f.path);
+          if (probed && probed.text !== probed.diskText) setSaveConflictPath(f.path);
         } else {
           setSaveError(err instanceof Error ? err.message : "No se pudo guardar");
         }
@@ -220,12 +265,22 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
         setSaving(false);
       }
     },
-    [client, key, qc],
+    [client, key, qc, probeDisk],
   );
 
-  const handleSave = useCallback(async () => {
-    if (state.active) await saveFile(state.active);
-  }, [saveFile, state.active]);
+  // Saving while the disk content diverged from what was loaded warns first:
+  // the user chooses to overwrite (Guardar igualmente) or cancel the save.
+  const requestSave = useCallback(
+    (path: string) => {
+      const f = fileBuffers.get(key).files[path];
+      if (f && f.diskText !== f.base && f.text !== f.diskText) {
+        setSaveConflictPath(path);
+        return;
+      }
+      void saveFile(path);
+    },
+    [key, saveFile],
+  );
 
   // Ask the AI about the current selection. In a thread the question goes to
   // that thread; from the project editor it opens a thread in the project
@@ -302,6 +357,7 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
         return;
       }
       fileBuffers.close(key, path);
+      purgeEditorState(`${key}:${path}`);
     },
     [key],
   );
@@ -320,7 +376,10 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
   );
 
   const handleTreeDeleted = useCallback(
-    (path: string) => fileBuffers.diskRemoved(key, path),
+    (path: string) => {
+      fileBuffers.diskRemoved(key, path);
+      purgeEditorState(`${key}:${path}`);
+    },
     [key],
   );
 
@@ -351,6 +410,7 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
     if (!activeFile) return;
     try {
       const disk = await client.read(activeFile.path);
+      fileBuffers.diskProbed(key, activeFile.path, { content: disk.content, version: disk.version });
       fileBuffers.keepMine(key, activeFile.path, disk.version);
     } catch {
       // ignore
@@ -456,19 +516,20 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
                   value={splitFile.text}
                   readOnly={splitFile.readOnly}
                   onChange={(next) => fileBuffers.edit(key, splitFile.path, next)}
-                  onSave={() => void saveFile(splitFile.path)}
+                  onSave={() => requestSave(splitFile.path)}
                   onSelectionChange={(sel) => setSelections((m) => ({ ...m, [splitFile.path]: sel }))}
                 />
               )
             ) : (
               <CodeEditor
                 path={splitFile.path}
+                stateId={`${key}:${splitFile.path}`}
                 value={splitFile.text}
                 readOnly={splitFile.readOnly}
                 vimEnabled={vimEnabled}
                 cursor={splitFile.cursor}
                 onChange={(next) => fileBuffers.edit(key, splitFile.path, next)}
-                onSave={() => void saveFile(splitFile.path)}
+                onSave={() => requestSave(splitFile.path)}
                 onClose={() => fileBuffers.setSplit(key, null)}
                 onSelectionChange={(sel) => setSelections((m) => ({ ...m, [splitFile.path]: sel }))}
               />
@@ -612,6 +673,43 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
           onReorder={(path, toIndex) => fileBuffers.reorder(key, path, toIndex)}
         />
 
+        {conflictFile && (
+          <div role="alertdialog" aria-label="El archivo cambió en disco" className="absolute inset-0 z-40 grid place-items-center bg-black/30 p-4">
+            <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-4 shadow-xl dark:border-border dark:bg-surface">
+              <div className="flex items-center gap-2">
+                <Warning weight="fill" className="size-4 shrink-0 text-amber-500" />
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">El archivo cambió en disco</h2>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-muted">
+                <span className="font-mono" title={conflictFile.path}>{conflictFile.path}</span> fue modificado por otro
+                proceso o agente mientras lo editabas. Si guardas ahora, <strong>sobrescribirás esos cambios</strong> con
+                tu versión.
+              </p>
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSaveConflictPath(null)}
+                  className="rounded px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-muted dark:hover:bg-raised"
+                >
+                  Cancelar guardado
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    const path = conflictFile.path;
+                    setSaveConflictPath(null);
+                    void saveFile(path);
+                  }}
+                  className="rounded bg-accent px-2.5 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+                >
+                  Guardar igualmente
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {!activeFile ? (
           <div className="grid flex-1 place-items-center p-6 text-center text-xs text-slate-400 dark:text-muted">
             <div>
@@ -724,7 +822,7 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
                   <button
                     type="button"
                     disabled={saving}
-                    onClick={() => void handleSave()}
+                    onClick={() => requestSave(activeFile.path)}
                     title="Guardar (Ctrl/Cmd+S)"
                     className="flex items-center gap-1 rounded bg-accent px-2 py-0.5 text-[11px] font-medium text-white hover:bg-accent-hover disabled:opacity-50"
                   >
@@ -862,19 +960,20 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
                         value={activeFile.text}
                         readOnly={activeFile.readOnly}
                         onChange={(next) => fileBuffers.edit(key, activeFile.path, next)}
-                        onSave={() => void handleSave()}
+                        onSave={() => requestSave(activeFile.path)}
                         onSelectionChange={(sel) => setSelections((m) => ({ ...m, [activeFile.path]: sel }))}
                       />
                     )
                   ) : (
                     <CodeEditor
                       path={activeFile.path}
+                      stateId={`${key}:${activeFile.path}`}
                       value={activeFile.text}
                       readOnly={activeFile.readOnly}
                       vimEnabled={vimEnabled}
                       cursor={activeFile.cursor}
                       onChange={(next) => fileBuffers.edit(key, activeFile.path, next)}
-                      onSave={() => void handleSave()}
+                      onSave={() => requestSave(activeFile.path)}
                       onClose={() => handleCloseTab(activeFile.path)}
                       onVimModeChange={setVimMode}
                       onSelectionChange={(sel) => setSelections((m) => ({ ...m, [activeFile.path]: sel }))}

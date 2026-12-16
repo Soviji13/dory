@@ -23,6 +23,7 @@ import { tags as t } from "@lezer/highlight";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
 import { useEditorZoom } from "../../lib/files/editor-settings";
+import { storeEditorState, takeEditorState } from "../../lib/files/editor-state-cache";
 import { loadLanguageForPath } from "../../lib/files/language";
 import { useTheme } from "../../theme";
 import { emitCodeSelection, registerCodeSelectionSource, type CodeRef } from "../chat/quote-selection";
@@ -452,25 +453,8 @@ function computeMinimalChange(prev: string, next: string) {
 let vimExRegistered = false;
 const vimCallbacks = new WeakMap<EditorView, { onSave: () => void; onClose?: () => void }>();
 
-// Per-file EditorState mementos (document + selection + undo history),
-// keyed by the caller's stateId (scope + path). Module-level so they
-// survive view remounts while switching tabs; FilesPanel purges an entry
-// when its tab closes, so reopening starts from disk with no resurrections.
-const editorStateCache = new Map<string, EditorState>();
-
-export function purgeEditorState(id: string) {
-  editorStateCache.delete(id);
-}
-
-function cacheEditorState(id: string, state: EditorState) {
-  editorStateCache.delete(id);
-  editorStateCache.set(id, state);
-  while (editorStateCache.size > 50) {
-    const oldest = editorStateCache.keys().next().value;
-    if (oldest === undefined) break;
-    editorStateCache.delete(oldest);
-  }
-}
+// Per-file EditorState mementos live in lib/files/editor-state-cache so
+// FilesPanel can purge them on tab close without importing this chunk.
 
 function ensureVimExCommands() {
   if (vimExRegistered) return;
@@ -572,7 +556,7 @@ export default function CodeEditor({
       onSelectionChangeRef.current?.(selection);
     };
 
-    const cachedState = editorStateCache.get(cacheKey);
+    const cachedState = takeEditorState(cacheKey);
     const state = cachedState
       ? cachedState.update({
           effects: [
@@ -651,7 +635,7 @@ export default function CodeEditor({
 
     return () => {
       const selection = view.state.selection.main;
-      cacheEditorState(cacheKey, view.state);
+      storeEditorState(cacheKey, view.state);
       viewStateRef.current.set(path, {
         anchor: selection.anchor,
         head: selection.head,
