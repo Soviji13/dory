@@ -42,7 +42,17 @@
         "zip"
       ],
       "category": "public.app-category.developer-tools",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "artifactName": "${productName}-${version}-${arch}-mac.${ext}",
+      "extraResources": [
+        {
+          "from": "bin/${arch}",
+          "to": "bin",
+          "filter": [
+            "dory"
+          ]
+        }
+      ]
     },
     "win": {
       "target": [
