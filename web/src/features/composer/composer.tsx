@@ -16,7 +16,7 @@ import { modelId as concreteModelId,explicitModels,findModel,modelEffort,remembe
 import { autoMessage } from "../../lib/auto-message";
 import { addDraftQuote } from "../../lib/draft-quotes";
 import { events,useEmitter } from "../../lib/store";
-import { clearThreadDraft,getThreadDraft,onThreadDraftCleared,saveThreadDraft } from "../../lib/thread-drafts";
+import { clearSentMessage,getThreadDraft,onThreadDraftCleared,saveThreadDraft } from "../../lib/thread-drafts";
 import { modeFeatures,threadMode } from "../../thread-mode";
 import { QuestionPanel } from "../chat/question-card";
 import { isBlocking,sameAsyncQuestions } from "../chat/question-stack";
@@ -117,6 +117,10 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
   const dirtyRef = useRef(false);
   const mountedRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
+  const clearMessage = useRef(() => {
+    stackRef.current?.message().files.forEach((f) => revokePreview(f.preview));
+    stackRef.current?.setMessage({ text: "", tokens: {}, files: [] });
+  });
   const flushDraft = () => {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
@@ -152,8 +156,8 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
         saveTimerRef.current = null;
       }
       dirtyRef.current = false;
-      stackRef.current?.message().files.forEach((f) => revokePreview(f.preview));
-      stackRef.current?.setMessage({ text: "", tokens: {}, files: [] });
+      stackRef.current?.discard();
+      clearMessage.current();
     });
     return () => {
       window.removeEventListener("pagehide", onHide);
@@ -254,7 +258,8 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
         saveTimerRef.current = null;
       }
       dirtyRef.current = false;
-      clearThreadDraft(t.id);
+      clearSentMessage(t.id);
+      clearMessage.current();
       onRemoveQuotes(quoteIds);
       onSent();
       qc.invalidateQueries({ queryKey: key });

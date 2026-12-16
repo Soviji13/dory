@@ -31,7 +31,7 @@ Las preguntas pendientes se reúnen en un panel encima del cuadro de mensajes, c
 
 Mientras no pulses **Otra respuesta**, el cuadro escribe mensajes al agente, haya o no preguntas pendientes. Su botón indica si el mensaje se envía, se pone en cola o, al escribir una respuesta, si la confirma. Un mensaje no responde a ninguna pregunta.
 
-Responder a una pregunta no afecta a las demás, y cada una conserva su texto y sus archivos mientras cambias de pestaña o de hilo. Una pregunta nueva no sustituye a la que estás viendo. La flecha pliega el panel, que se abre solo si llega otra pregunta que bloquea.
+Responder a una pregunta no afecta a las demás, y cada una conserva su texto, sus archivos y las opciones marcadas aunque cambies de pestaña o de hilo o recargues la página. Forman parte del borrador del hilo: la lista lo marca como **Borrador** y al descartarlo se borran. Una pregunta nueva no sustituye a la que estás viendo. La flecha pliega el panel, que se abre solo si llega otra pregunta que bloquea.
 
 Las que bloquean se pueden cancelar u omitir. En las demás hay que contestar todas las preguntas de la pestaña. Su tarjeta del historial indica si la respuesta está enviándose, en cola, entregada o sin confirmar. Si el proveedor no admite entrada durante el turno, la respuesta espera en la cola y se puede retirar. Detener el hilo cancela las respuestas en cola.
 

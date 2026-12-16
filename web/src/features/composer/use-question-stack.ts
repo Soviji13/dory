@@ -1,8 +1,10 @@
-import { useLayoutEffect, useReducer, useRef } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, type ThreadView } from "../../api/client";
 import { qk } from "../../api/queries/keys";
 import { useAnswerQuestion } from "../../api/queries/threads";
+import { getThreadDraft, onThreadDraftCleared, saveThreadDraft } from "../../lib/thread-drafts";
+import { packAnswers, type AnswerProgress as Progress } from "../chat/answer-drafts";
 import { askAnswerText, draftFromAnswer } from "../chat/ask";
 import { currentGroup, opensFolded, pendingGroups, questionsKey, stepAnswer, type QuestionGroup } from "../chat/question-stack";
 import { revokePreview, type DraftFile } from "./composer-files";
@@ -14,7 +16,6 @@ import type { Tokens } from "./composer-tokens";
 // Each target keeps its own text and files, swapped when the target changes.
 
 export type Box = { text: string; tokens: Tokens; files: DraftFile[] };
-type Progress = { step: number; picked: string[][] };
 type Stack = {
   current: string;
   folded: string[] | null;
@@ -28,11 +29,23 @@ const MESSAGE = "message";
 const emptyBox: Box = { text: "", tokens: {}, files: [] };
 const boxKey = (group: string, step: number) => `${group}:${step}`;
 
-// Half-written answers outlive the composer: changing thread unmounts it.
+const groupOf = (key: string) => key.slice(0, key.lastIndexOf(":"));
+const draftFile = (thread: string, done: NonNullable<DraftFile["done"]>): DraftFile =>
+  ({ key: done.id, name: done.name, mime: done.mime, preview: api.attachmentUrl(thread, done.id), done });
+
+// Half-written answers outlive the composer, since changing thread unmounts
+// it, and the page: the draft of the thread stores them.
 const stacks = new Map<string, Stack>();
+onThreadDraftCleared((thread) => stacks.delete(thread));
 function stackOf(thread: string): Stack {
   let s = stacks.get(thread);
-  if (!s) stacks.set(thread, s = { current: "", folded: null, progress: new Map(), writing: new Set(), boxes: new Map() });
+  if (!s) {
+    const kept = getThreadDraft(thread)?.answers;
+    stacks.set(thread, s = {
+      current: kept?.current ?? "", folded: null, progress: new Map(kept?.progress), writing: new Set(kept?.writing),
+      boxes: new Map(kept?.boxes.map(([key, b]) => [key, { text: b.text, tokens: b.tokens as Tokens, files: b.files.map((f) => draftFile(thread, f)) }])),
+    });
+  }
   return s;
 }
 
@@ -73,7 +86,7 @@ export function useQuestionStack(t: ThreadView, { box, load, locked, hidden, onA
     const kept = s.boxes.get(key);
     if (kept) return kept;
     const sent = draftFromAnswer(g.questions[i]);
-    return { text: sent.text, tokens: {}, files: (sent.files ?? []).map((done) => ({ key: done.id, name: done.name, mime: done.mime, preview: api.attachmentUrl(t.id, done.id), done })) };
+    return { text: sent.text, tokens: {}, files: (sent.files ?? []).map((done) => draftFile(t.id, done)) };
   };
   const setBox = (key: string, next: Box) => { if (key === shown.current) load(next); else s.boxes.set(key, next); };
 
@@ -88,16 +101,48 @@ export function useQuestionStack(t: ThreadView, { box, load, locked, hidden, onA
       shown.current = target;
       load(next);
     }
+    // After a reload the cached thread may lack questions that are still open:
+    // only an answer of the node of this visit says that one is gone.
+    const query = qc.getQueryState(qk.thread(t.id));
+    if (!query || query.fetchStatus !== "idle" || query.dataUpdatedAt < performance.timeOrigin) return;
     const pending = new Set(groups.map((g) => g.id));
     for (const [key, kept] of s.boxes) {
-      if (key === MESSAGE || pending.has(key.slice(0, key.lastIndexOf(":")))) continue;
+      if (key === MESSAGE || pending.has(groupOf(key))) continue;
       kept.files.forEach((f) => revokePreview(f.preview));
       s.boxes.delete(key);
     }
     for (const id of s.progress.keys()) if (!pending.has(id)) s.progress.delete(id);
-    for (const key of s.writing) if (!pending.has(key.slice(0, key.lastIndexOf(":")))) s.writing.delete(key);
+    for (const key of s.writing) if (!pending.has(groupOf(key))) s.writing.delete(key);
   });
   useLayoutEffect(() => () => { s.boxes.set(shown.current, boxRef.current); }, [s]);
+
+  const stored = useRef(JSON.stringify(getThreadDraft(t.id)?.answers ?? null));
+  const store = useRef(() => {});
+  store.current = () => {
+    const boxes = new Map(s.boxes).set(shown.current, boxRef.current);
+    boxes.delete(MESSAGE);
+    const answers = packAnswers(s.current, s.progress, s.writing, [...boxes].map(([key, b]): [string, { text: string; tokens: Tokens; files: NonNullable<DraftFile["done"]>[] }] =>
+      [key, { text: b.text, tokens: b.tokens, files: b.files.flatMap((f) => (f.done ? [f.done] : [])) }]));
+    const json = JSON.stringify(answers);
+    if (json === stored.current) return;
+    stored.current = json;
+    saveThreadDraft(t.id, { answers });
+  };
+  useEffect(() => {
+    const timer = window.setTimeout(() => store.current(), 300);
+    return () => window.clearTimeout(timer);
+  });
+  useEffect(() => {
+    const flush = () => store.current();
+    const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
+    };
+  }, []);
 
   const reply = useAnswerQuestion(t.id, group?.kind === "message" ? undefined : group?.id, (answers) => askAnswerText(group!.questions, answers), {
     onSuccess: onAnswered,
@@ -168,5 +213,17 @@ export function useQuestionStack(t: ThreadView, { box, load, locked, hidden, onA
     showsMessage: () => shown.current === MESSAGE,
     message: () => (shown.current === MESSAGE ? boxRef.current : s.boxes.get(MESSAGE) ?? emptyBox),
     setMessage: (next: Box) => setBox(MESSAGE, next),
+    // discard drops every half-written answer, with the draft of the thread.
+    discard: () => {
+      if (shown.current !== MESSAGE) load(s.boxes.get(MESSAGE) ?? emptyBox);
+      shown.current = MESSAGE;
+      const message = s.boxes.get(MESSAGE);
+      s.boxes.clear();
+      if (message) s.boxes.set(MESSAGE, message);
+      s.progress.clear();
+      s.writing.clear();
+      stored.current = "null";
+      redraw();
+    },
   };
 }
