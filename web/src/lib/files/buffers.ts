@@ -24,10 +24,11 @@ export type OpenFile = {
 export type ThreadBuffersState = {
   tabs: string[];
   active: string | null;
+  split: string | null;
   files: Record<string, OpenFile>;
 };
 
-const EMPTY: ThreadBuffersState = { tabs: [], active: null, files: {} };
+const EMPTY: ThreadBuffersState = { tabs: [], active: null, split: null, files: {} };
 
 const stores = new Map<string, ThreadBuffersState>();
 const listeners = new Set<() => void>();
@@ -57,13 +58,14 @@ function persist(key: string, state: ThreadBuffersState) {
   storage.setJSON(filesStorageKey(key), {
     tabs: state.tabs,
     active: state.active,
+    split: state.split,
   });
 }
 
 function getState(key: string): ThreadBuffersState {
   let s = stores.get(key);
   if (!s) {
-    const saved = storage.getJSON<{ tabs?: string[]; active?: string | null }>(
+    const saved = storage.getJSON<{ tabs?: string[]; active?: string | null; split?: string | null }>(
       filesStorageKey(key),
       {},
     );
@@ -71,6 +73,9 @@ function getState(key: string): ThreadBuffersState {
     const active = typeof saved.active === "string" && tabs.includes(saved.active)
       ? saved.active
       : tabs[0] ?? null;
+    const split = typeof saved.split === "string" && tabs.includes(saved.split)
+      ? saved.split
+      : null;
     const files: Record<string, OpenFile> = {};
     for (const p of tabs) {
       files[p] = {
@@ -83,7 +88,7 @@ function getState(key: string): ThreadBuffersState {
         view: "editor",
       };
     }
-    s = { tabs, active, files };
+    s = { tabs, active, split, files };
     stores.set(key, s);
   }
   return s;
@@ -145,9 +150,11 @@ export const fileBuffers = {
         // Replace an existing unedited preview tab if opening in preview mode.
         let tabs = [...prev.tabs];
         const files = { ...prev.files };
+        let replacedPreviewPath: string | undefined;
         if (opts?.preview) {
           const previewPath = tabs.find((p) => files[p]?.preview && !files[p]?.dirty);
           if (previewPath) {
+            replacedPreviewPath = previewPath;
             const idx = tabs.indexOf(previewPath);
             tabs[idx] = path;
             delete files[previewPath];
@@ -169,7 +176,13 @@ export const fileBuffers = {
           view: opts?.view ?? "editor",
           cursor: opts?.line ? { line: opts.line, col: opts.col ?? 1, seq: 1 } : undefined,
         };
-        return { tabs, active: path, files };
+        return {
+          ...prev,
+          tabs,
+          active: path,
+          split: prev.split === replacedPreviewPath ? null : prev.split,
+          files,
+        };
       },
       true,
     );
@@ -191,6 +204,35 @@ export const fileBuffers = {
     );
   },
 
+  reorder(key: string, path: string, toIndex: number) {
+    update(
+      key,
+      (prev) => {
+        const fromIndex = prev.tabs.indexOf(path);
+        if (fromIndex === -1 || Number.isNaN(toIndex)) return prev;
+        const tabs = [...prev.tabs];
+        tabs.splice(fromIndex, 1);
+        const targetIndex = Math.max(0, Math.min(Math.trunc(toIndex), tabs.length));
+        if (targetIndex === fromIndex) return prev;
+        tabs.splice(targetIndex, 0, path);
+        return { ...prev, tabs };
+      },
+      true,
+    );
+  },
+
+  setSplit(key: string, path: string | null) {
+    update(
+      key,
+      (prev) => {
+        if (path !== null && !prev.tabs.includes(path)) return prev;
+        if (prev.split === path) return prev;
+        return { ...prev, split: path };
+      },
+      true,
+    );
+  },
+
   close(key: string, path: string) {
     update(
       key,
@@ -204,7 +246,12 @@ export const fileBuffers = {
         if (active === path) {
           active = tabs[Math.min(idx, tabs.length - 1)] ?? null;
         }
-        return { tabs, active, files };
+        return {
+          tabs,
+          active,
+          split: prev.split === path ? null : prev.split,
+          files,
+        };
       },
       true,
     );
@@ -379,6 +426,7 @@ export const fileBuffers = {
         return {
           tabs,
           active: prev.active === from ? to : prev.active,
+          split: prev.split === from ? to : prev.split,
           files,
         };
       },
