@@ -8,18 +8,25 @@ import {
   FloppyDisk,
   FolderOpen,
   GitDiff,
+  Lightbulb,
   MagnifyingGlass,
+  X,
 } from "@phosphor-icons/react";
+import { useNavigate } from "@tanstack/react-router";
 import { ApiError } from "../../api/http";
 import { qk } from "../../api/queries/keys";
+import { threadsApi } from "../../api/threads";
 import type { FsStatusEntry } from "../../api/types.gen";
+import { useLaunchForm } from "../composer/launch-picker";
 import { fileBuffers, useThreadBuffers } from "../../lib/files/buffers";
 import { makeFilesClient } from "../../lib/files/client";
 import { FileEventsClient } from "../../lib/files/events";
 import { scopeKey, type FilesScope } from "../../lib/files/scope";
+import { baseName } from "../../lib/files/tree";
 import { useEditorVim } from "../../lib/files/vim";
 import { merge3 } from "../../lib/merge3";
-import { EditorTabs } from "./editor-tabs";
+import type { FileSelection } from "./code-editor";
+import { EditorTabs, FILE_DRAG_TYPE } from "./editor-tabs";
 import { FileTree } from "./file-tree";
 import { SearchView } from "./search-view";
 import { StaleBanner } from "./stale-banner";
@@ -32,12 +39,20 @@ const EMPTY_STATUS: FsStatusEntry[] = [];
 type FilesPanelProps = {
   scope: FilesScope;
   active: boolean;
+  // Shown at the top of the explorer sidebar (project name with a way back
+  // to picking another project); only the project editor passes these.
+  title?: string;
+  onBack?: () => void;
 };
 
-export function FilesPanel({ scope, active }: FilesPanelProps) {
+export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
   const key = scopeKey(scope);
   const client = useMemo(() => makeFilesClient(scope), [key]);
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  // Defaults for a fresh thread when asking about a selection from the
+  // project editor; unused for thread scopes (the message goes to that thread).
+  const askLaunch = useLaunchForm({ section: "editor-ask", project: scope.kind === "project" ? scope.id : undefined });
   const state = useThreadBuffers(key);
   const [sidebarMode, setSidebarMode] = useState<"tree" | "search">("tree");
   const [sidebarWidth, setSidebarWidth] = useState(230);
@@ -48,8 +63,18 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [polling, setPolling] = useState(false);
   const [diskPreviewContent, setDiskPreviewContent] = useState<string | null>(null);
+  const [selections, setSelections] = useState<Record<string, FileSelection | null>>({});
+  const [askOpen, setAskOpen] = useState(false);
+  const [askQuestion, setAskQuestion] = useState("");
+  const [askBusy, setAskBusy] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
+  const [askDone, setAskDone] = useState<string | null>(null);
+  const [splitSide, setSplitSide] = useState<"left" | "right">("right");
+  const [dropSide, setDropSide] = useState<"left" | "right" | null>(null);
 
   const activeFile = state.active ? state.files[state.active] : undefined;
+  const splitFile = state.split && state.split !== state.active ? state.files[state.split] : undefined;
+  const activeSelection = activeFile ? (selections[activeFile.path] ?? null) : null;
 
   const statusQuery = useQuery({
     queryKey: qk.fsStatus(key),
@@ -93,6 +118,12 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
     void loadFile(activeFile.path);
   }, [active, activeFile?.path, activeFile?.loading, loadFile]);
 
+  // Same for the split pane's file.
+  useEffect(() => {
+    if (!active || !splitFile?.loading) return;
+    void loadFile(splitFile.path);
+  }, [active, splitFile?.path, splitFile?.loading, loadFile]);
+
   // Original content for diff view.
   const originalQuery = useQuery({
     queryKey: qk.fsOriginal(key, activeFile?.path ?? "", "HEAD"),
@@ -100,11 +131,27 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
     enabled: active && !!activeFile && activeFile.view === "diff" && diskPreviewContent === null,
   });
 
+  // Original content for the split pane's diff view.
+  const splitOriginalQuery = useQuery({
+    queryKey: qk.fsOriginal(key, splitFile?.path ?? "", "HEAD"),
+    queryFn: ({ signal }) => client.original(splitFile!.path, "HEAD", signal),
+    enabled: active && !!splitFile && splitFile.view === "diff",
+  });
+
   // Reset disk-conflict diff preview when switching files.
   useEffect(() => {
     setDiskPreviewContent(null);
     setSaveError(null);
+    setAskOpen(false);
+    setAskQuestion("");
+    setAskError(null);
+    setAskDone(null);
   }, [activeFile?.path]);
+
+  // The ask popover lives off the active file's selection.
+  useEffect(() => {
+    if (!activeSelection) setAskOpen(false);
+  }, [activeSelection]);
 
   // Real-time SSE watcher.
   useEffect(() => {
@@ -152,26 +199,101 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
 
-  const handleSave = useCallback(async () => {
-    const f = state.active ? fileBuffers.get(key).files[state.active] : undefined;
-    if (!f || f.readOnly || f.binary || f.tooLarge) return;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const saved = await client.write(f.path, f.text, f.version);
-      fileBuffers.saved(key, f.path, f.text, saved.version);
-      void qc.invalidateQueries({ queryKey: qk.fsStatus(key) });
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "revision_conflict") {
-        const diskVer = typeof err.params?.version === "string" ? err.params.version : undefined;
-        fileBuffers.diskChanged(key, f.path, diskVer);
-      } else {
-        setSaveError(err instanceof Error ? err.message : "No se pudo guardar");
+  const saveFile = useCallback(
+    async (path: string) => {
+      const f = fileBuffers.get(key).files[path];
+      if (!f || f.readOnly || f.binary || f.tooLarge) return;
+      setSaving(true);
+      setSaveError(null);
+      try {
+        const saved = await client.write(f.path, f.text, f.version);
+        fileBuffers.saved(key, f.path, f.text, saved.version);
+        void qc.invalidateQueries({ queryKey: qk.fsStatus(key) });
+      } catch (err) {
+        if (err instanceof ApiError && err.code === "revision_conflict") {
+          const diskVer = typeof err.params?.version === "string" ? err.params.version : undefined;
+          fileBuffers.diskChanged(key, f.path, diskVer);
+        } else {
+          setSaveError(err instanceof Error ? err.message : "No se pudo guardar");
+        }
+      } finally {
+        setSaving(false);
       }
+    },
+    [client, key, qc],
+  );
+
+  const handleSave = useCallback(async () => {
+    if (state.active) await saveFile(state.active);
+  }, [saveFile, state.active]);
+
+  // Ask the AI about the current selection. In a thread the question goes to
+  // that thread; from the project editor it opens a thread in the project
+  // (whose agent can read the rest of the file if it needs context).
+  const submitAsk = useCallback(async () => {
+    const sel = activeSelection;
+    const question = askQuestion.trim();
+    if (!sel || !question || askBusy) return;
+    const snippet = sel.text.length > 6000 ? `${sel.text.slice(0, 6000)}\n… (recortado)` : sel.text;
+    const prompt = [
+      "Te pregunto por un fragmento de código de este proyecto.",
+      "",
+      `Archivo: ${sel.path} (líneas ${sel.startLine}-${sel.endLine})`,
+      "```",
+      snippet,
+      "```",
+      "",
+      question,
+      "",
+      "Responde centrándote en el fragmento. Si necesitas más contexto, consulta el resto del archivo" +
+        (scope.kind === "project" ? " y archivos relacionados del proyecto" : "") +
+        ", pero sin perder el foco en el fragmento.",
+    ].join("\n");
+    setAskBusy(true);
+    setAskError(null);
+    setAskDone(null);
+    try {
+      if (scope.kind === "thread") {
+        await threadsApi.send(scope.id, prompt);
+        setAskDone("Pregunta enviada al hilo. La respuesta aparecerá en el chat.");
+        setAskQuestion("");
+      } else {
+        if (!askLaunch.ready) {
+          setAskError("Sin proveedor de agente disponible en este nodo. Configura uno en Ajustes → Agentes → Proveedores.");
+          return;
+        }
+        const created = await threadsApi.createThread({
+          ...askLaunch.value,
+          project_id: scope.id,
+          title: `Pregunta sobre ${baseName(sel.path)}:${sel.startLine}`,
+          text: prompt,
+        });
+        void navigate({ to: "/threads/$threadId", params: { threadId: created.thread_id } });
+      }
+    } catch (err) {
+      setAskError(err instanceof Error ? err.message : "No se pudo enviar la pregunta");
     } finally {
-      setSaving(false);
+      setAskBusy(false);
     }
-  }, [client, key, state.active, qc]);
+  }, [activeSelection, askQuestion, askBusy, scope, askLaunch, navigate]);
+
+  // Dropping a tab onto the editor area opens it split on that side.
+  const onEditorDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes(FILE_DRAG_TYPE)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const r = e.currentTarget.getBoundingClientRect();
+    setDropSide(e.clientX < r.left + r.width / 3 ? "left" : "right");
+  };
+  const onEditorDrop = (e: React.DragEvent) => {
+    const path = e.dataTransfer.getData(FILE_DRAG_TYPE);
+    setDropSide(null);
+    if (!path || path === state.active) return;
+    e.preventDefault();
+    const r = e.currentTarget.getBoundingClientRect();
+    setSplitSide(e.clientX < r.left + r.width / 3 ? "left" : "right");
+    fileBuffers.setSplit(key, path);
+  };
 
   const handleCloseTab = useCallback(
     (path: string) => {
@@ -279,6 +401,84 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
     diskPreviewContent === null &&
     originalQuery.isPending;
 
+  const splitDiffPending = splitFile?.view === "diff" && splitOriginalQuery.isPending;
+
+  // The split pane: a second file shown next to the active one.
+  const splitPane = splitFile ? (
+    <div
+      className={`flex min-w-0 flex-1 flex-col overflow-hidden border-slate-200 dark:border-border ${
+        splitSide === "left" ? "border-r" : "border-l"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-2.5 py-1 text-xs dark:border-border">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-mono text-[11px] text-slate-500 dark:text-muted" title={splitFile.path}>
+            {splitFile.path}
+          </span>
+          {splitFile.dirty && <span aria-label="Cambios sin guardar" className="size-1.5 shrink-0 rounded-full bg-amber-500" />}
+        </span>
+        <button
+          type="button"
+          onClick={() => fileBuffers.setSplit(key, null)}
+          aria-label="Cerrar la vista dividida"
+          title="Cerrar la vista dividida"
+          className="grid size-6 shrink-0 place-items-center rounded text-slate-500 hover:bg-slate-100 dark:text-muted dark:hover:bg-raised"
+        >
+          <X weight="regular" className="size-3.5" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        {splitFile.loading ? (
+          <div className="grid h-full place-items-center text-xs text-slate-400 dark:text-muted">Cargando archivo...</div>
+        ) : splitFile.error ? (
+          <div className="grid h-full place-items-center p-6 text-center text-xs text-rose-500">{splitFile.error}</div>
+        ) : splitFile.binary ? (
+          <div className="grid h-full place-items-center p-6 text-center text-xs text-slate-400 dark:text-muted">
+            Archivo binario ({splitFile.size ?? 0} bytes). No se puede editar como texto.
+          </div>
+        ) : splitFile.tooLarge ? (
+          <div className="grid h-full place-items-center p-6 text-center text-xs text-slate-400 dark:text-muted">
+            Archivo demasiado grande ({Math.round((splitFile.size ?? 0) / 1024)} KiB) para abrirlo en el editor.
+          </div>
+        ) : (
+          <Suspense
+            fallback={
+              <div className="grid h-full place-items-center text-xs text-slate-400 dark:text-muted">Cargando editor...</div>
+            }
+          >
+            {splitFile.view === "diff" ? (
+              splitDiffPending ? (
+                <div className="grid h-full place-items-center text-xs text-slate-400 dark:text-muted">Cargando diferencias...</div>
+              ) : (
+                <DiffView
+                  path={splitFile.path}
+                  original={splitOriginalQuery.data?.content ?? ""}
+                  value={splitFile.text}
+                  readOnly={splitFile.readOnly}
+                  onChange={(next) => fileBuffers.edit(key, splitFile.path, next)}
+                  onSave={() => void saveFile(splitFile.path)}
+                  onSelectionChange={(sel) => setSelections((m) => ({ ...m, [splitFile.path]: sel }))}
+                />
+              )
+            ) : (
+              <CodeEditor
+                path={splitFile.path}
+                value={splitFile.text}
+                readOnly={splitFile.readOnly}
+                vimEnabled={vimEnabled}
+                cursor={splitFile.cursor}
+                onChange={(next) => fileBuffers.edit(key, splitFile.path, next)}
+                onSave={() => void saveFile(splitFile.path)}
+                onClose={() => fileBuffers.setSplit(key, null)}
+                onSelectionChange={(sel) => setSelections((m) => ({ ...m, [splitFile.path]: sel }))}
+              />
+            )}
+          </Suspense>
+        )}
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div
       className="flex h-full w-full overflow-hidden bg-white text-slate-800 dark:bg-canvas dark:text-text"
@@ -297,6 +497,29 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
           mobileShowEditor ? "hidden sm:flex" : "flex w-full sm:w-auto"
         }`}
       >
+        {(title || onBack) && (
+          <div className="flex items-center gap-1.5 border-b border-slate-200 px-2 py-1.5 dark:border-border">
+            {onBack && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileShowEditor(false);
+                  onBack();
+                }}
+                aria-label="Seleccionar otro proyecto"
+                title="Seleccionar otro proyecto"
+                className="grid size-6 shrink-0 place-items-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-muted dark:hover:bg-raised dark:hover:text-text"
+              >
+                <ArrowLeft weight="regular" className="size-3.5" />
+              </button>
+            )}
+            {title && (
+              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-800 dark:text-text" title={title}>
+                {title}
+              </span>
+            )}
+          </div>
+        )}
         <div className="flex items-center border-b border-slate-200 px-1.5 py-1 dark:border-border">
           <button
             type="button"
@@ -356,17 +579,37 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
 
       {/* Right area: Tabs + Header + Editor/Diff */}
       <div
-        className={`flex min-w-0 flex-1 flex-col overflow-hidden ${
+        className={`relative flex min-w-0 flex-1 flex-col overflow-hidden ${
           mobileShowEditor ? "flex" : "hidden sm:flex"
         }`}
+        onDragOver={onEditorDragOver}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropSide(null);
+        }}
+        onDrop={onEditorDrop}
       >
+        {dropSide && (
+          <>
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-y-0 z-20 bg-accent/10 ring-1 ring-accent ring-inset ${
+                dropSide === "left" ? "left-0 w-1/3" : "right-0 w-1/3"
+              }`}
+            />
+            <span className={`pointer-events-none absolute top-12 z-20 text-[11px] font-medium text-accent ${dropSide === "left" ? "left-3" : "right-3"}`}>
+              Soltar para abrir al lado
+            </span>
+          </>
+        )}
         <EditorTabs
           tabs={state.tabs}
           active={state.active}
+          split={state.split}
           files={state.files}
           onSelect={(path) => fileBuffers.setActive(key, path)}
           onPin={(path) => fileBuffers.pin(key, path)}
           onClose={handleCloseTab}
+          onReorder={(path, toIndex) => fileBuffers.reorder(key, path, toIndex)}
         />
 
         {!activeFile ? (
@@ -378,6 +621,9 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
           </div>
         ) : (
           <>
+          <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
+            {splitSide === "left" && splitPane}
+            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
             {/* File header: path, Editor/Diff toggle, modified nav, Save */}
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-2.5 py-1 text-xs dark:border-border">
               <div className="flex min-w-0 items-center gap-1.5">
@@ -420,6 +666,26 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
                     </button>
                   </div>
                 )}
+
+                <button
+                  type="button"
+                  disabled={!activeSelection}
+                  onClick={() => {
+                    setAskOpen((o) => !o);
+                    setAskError(null);
+                    setAskDone(null);
+                  }}
+                  aria-pressed={askOpen}
+                  aria-label="Preguntar a la IA sobre la selección"
+                  title={activeSelection ? "Preguntar a la IA sobre la selección" : "Selecciona un fragmento de código para preguntar"}
+                  className={`grid size-6 place-items-center rounded transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                    askOpen
+                      ? "bg-accent/20 text-accent dark:bg-accent-subtle dark:text-accent-text"
+                      : "text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-muted dark:hover:bg-raised dark:hover:text-text"
+                  }`}
+                >
+                  <Lightbulb weight={activeSelection ? "fill" : "regular"} className="size-3.5" />
+                </button>
 
                 <div className="flex items-center rounded border border-slate-200 p-0.5 dark:border-border">
                   <button
@@ -468,6 +734,74 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
                 )}
               </div>
             </div>
+
+            {askOpen && activeSelection && (
+              <div className="absolute right-2 top-10 z-30 w-[min(26rem,calc(100%-1rem))] rounded-lg border border-slate-200 bg-white p-3 shadow-xl dark:border-border dark:bg-surface">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-text">
+                    <Lightbulb weight="fill" className="size-3.5 shrink-0 text-accent" />
+                    <span className="truncate" title={`${activeSelection.path} (líneas ${activeSelection.startLine}-${activeSelection.endLine})`}>
+                      Preguntar sobre {baseName(activeSelection.path)}:{activeSelection.startLine}-{activeSelection.endLine}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAskOpen(false)}
+                    aria-label="Cerrar"
+                    className="grid size-6 shrink-0 place-items-center rounded text-slate-500 hover:bg-slate-100 dark:text-muted dark:hover:bg-raised"
+                  >
+                    <X weight="regular" className="size-3.5" />
+                  </button>
+                </div>
+                <pre className="mb-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-100 p-2 font-mono text-[11px] text-slate-700 dark:bg-raised dark:text-text-secondary">
+                  {activeSelection.text.length > 1500 ? `${activeSelection.text.slice(0, 1500)}\n…` : activeSelection.text}
+                </pre>
+                <textarea
+                  autoFocus
+                  value={askQuestion}
+                  onChange={(e) => setAskQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void submitAsk();
+                    }
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setAskOpen(false);
+                    }
+                  }}
+                  rows={3}
+                  placeholder="¿Qué hace este código? ¿Qué haría si…?"
+                  aria-label="Pregunta sobre el fragmento seleccionado"
+                  className="w-full resize-none rounded border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:ring-1 focus:ring-accent dark:border-border dark:bg-canvas dark:text-text dark:placeholder:text-muted"
+                />
+                <p className="mt-1 text-[11px] text-slate-400 dark:text-muted">
+                  La IA puede consultar el resto del archivo si lo necesita; la pregunta se centra en el fragmento.
+                </p>
+                {askError && <p role="alert" className="mt-2 text-xs text-rose-600 dark:text-rose-400">{askError}</p>}
+                {askDone && <p role="status" className="mt-2 text-xs text-accent dark:text-accent-text">{askDone}</p>}
+                <div className="mt-2 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAskOpen(false)}
+                    className="rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 dark:text-muted dark:hover:bg-raised"
+                  >
+                    {askDone ? "Cerrar" : "Cancelar"}
+                  </button>
+                  {!askDone && (
+                    <button
+                      type="button"
+                      disabled={askBusy || !askQuestion.trim()}
+                      onClick={() => void submitAsk()}
+                      className="flex items-center gap-1 rounded bg-accent px-2.5 py-1 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+                    >
+                      <Lightbulb weight="fill" className="size-3.5" />
+                      <span>{askBusy ? "Enviando…" : "Preguntar"}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {activeFile.disk && (
               <StaleBanner
@@ -529,6 +863,7 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
                         readOnly={activeFile.readOnly}
                         onChange={(next) => fileBuffers.edit(key, activeFile.path, next)}
                         onSave={() => void handleSave()}
+                        onSelectionChange={(sel) => setSelections((m) => ({ ...m, [activeFile.path]: sel }))}
                       />
                     )
                   ) : (
@@ -542,6 +877,7 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
                       onSave={() => void handleSave()}
                       onClose={() => handleCloseTab(activeFile.path)}
                       onVimModeChange={setVimMode}
+                      onSelectionChange={(sel) => setSelections((m) => ({ ...m, [activeFile.path]: sel }))}
                     />
                   )}
                 </Suspense>
@@ -573,6 +909,9 @@ export function FilesPanel({ scope, active }: FilesPanelProps) {
                 VIM {vimEnabled ? "ON" : "OFF"}
               </button>
             </div>
+            </div>
+            {splitSide === "right" && splitPane}
+          </div>
           </>
         )}
       </div>
