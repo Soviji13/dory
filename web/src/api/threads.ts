@@ -47,6 +47,25 @@ export const threadsApi = {
   externalSession: (node: string, provider: string, id: string) => get<{ session: External; messages: Message[] }>(`/nodes/${node}/external/${provider}/${id}`),
   adoptSession: (node: string, provider: string, id: string) => post<{ thread_id: string }>(`/nodes/${node}/external/${provider}/${id}/adopt`),
   threads: (filter?: Record<string, unknown>, archived = false) => get<Thread[]>("/threads" + listQuery(filter, archived)),
+  allThreads: async (archived = false, signal?: AbortSignal): Promise<Thread[]> => {
+    const byId = new Map<string, Thread>();
+    let offset = 0;
+    while (true) {
+      const query = listQuery(undefined, archived) + (offset ? `&offset=${offset}` : "");
+      const rows = await get<Thread[]>("/threads" + query, signal);
+      let added = 0;
+      for (const row of rows) {
+        if (!byId.has(row.id)) {
+          byId.set(row.id, row);
+          added++;
+        }
+      }
+      if (rows.length < 1000) break;
+      if (added === 0) throw new Error("No se pudo completar la lista de hilos porque el servidor repitió una página.");
+      offset += rows.length;
+    }
+    return [...byId.values()];
+  },
   thread: (id: string) => get<ThreadView>(`/threads/${id}`),
   projectWorktrees: (node: string, project: string) => get<{ path: string; branch: string; threads: number; working: number }[]>(`/nodes/${node || "local"}/projects/${project}/worktrees`),
   projectBranches: (node: string, project: string) => get<{ current: string; branches: string[] }>(`/nodes/${node || "local"}/projects/${project}/branches`),

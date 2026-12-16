@@ -3,7 +3,7 @@ import { useRef, type RefObject } from "react";
 type Drag = { pointer: number; start: number; from: number; right: number; body: CSSStyleDeclaration; prev: [string, string]; el: HTMLElement | null; transition: string };
 
 // ResizeHandle lets a side panel be dragged wider or narrower.
-export function ResizeHandle({ panel, width, onResize, min = 320, rest = 420 }: { panel: RefObject<HTMLElement | null>; width: number; onResize: (w: number) => void; storageKey?: string | null; min?: number; rest?: number }) {
+export function ResizeHandle({ panel, width, onResize, min = 320, rest = 420, max }: { panel: RefObject<HTMLElement | null>; width: number; onResize: (w: number) => void; storageKey?: string | null; min?: number; rest?: number; max?: number }) {
   const handle = useRef<HTMLDivElement>(null);
   // One drag at a time: the handle keeps the pointer captured, so moving over an
   // iframe the panel contains does not steal the events and end the drag.
@@ -45,7 +45,7 @@ export function ResizeHandle({ panel, width, onResize, min = 320, rest = 420 }: 
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d || d.pointer !== e.pointerId) return;
-        onResize(Math.max(min, Math.min(d.from + d.start - e.clientX, d.right - rest)));
+        onResize(Math.max(min, Math.min(d.from + d.start - e.clientX, d.right - rest, max ?? Infinity)));
       }}
       onPointerUp={(e) => { if (drag.current?.pointer === e.pointerId) stop(); }}
       onPointerCancel={(e) => { if (drag.current?.pointer === e.pointerId) stop(); }}
