@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import { MagnifyingGlass, X } from "@phosphor-icons/react";
 import type { FsSearchResult } from "../../api/types.gen";
-import { filesApi } from "../../lib/files/client";
+import type { FilesClient } from "../../lib/files/client";
+import { scopeKey as getScopeKey, type FilesScope } from "../../lib/files/scope";
 
 type SearchViewProps = {
-  threadId: string;
+  scope: FilesScope;
+  client: FilesClient;
   onJump: (path: string, line: number, col: number) => void;
 };
 
-export function SearchView({ threadId, onJump }: SearchViewProps) {
+export function SearchView({ scope, client, onJump }: SearchViewProps) {
+  const key = getScopeKey(scope);
   const [query, setQuery] = useState("");
   const [include, setInclude] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
@@ -32,9 +35,8 @@ export function SearchView({ threadId, onJump }: SearchViewProps) {
     const timer = window.setTimeout(() => {
       setLoading(true);
       setError(null);
-      filesApi
+      client
         .search(
-          threadId,
           { q, regex, caseSensitive, word, include: include.trim() || undefined, ignored },
           ctrl.signal,
         )
@@ -53,7 +55,7 @@ export function SearchView({ threadId, onJump }: SearchViewProps) {
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [threadId, query, include, caseSensitive, word, regex, ignored]);
+  }, [key, client, query, include, caseSensitive, word, regex, ignored]);
 
   const totalMatches = result?.files.reduce((acc, f) => acc + f.matches.length, 0) ?? 0;
 

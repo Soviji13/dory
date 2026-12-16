@@ -1,11 +1,16 @@
 // @ts-nocheck -- runs with node:test; the project has no @types/node
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { fileBuffers } from "./buffers.js";
+import { fileBuffers, filesExpandedStorageKey } from "./buffers.js";
 
 describe("files/buffers", () => {
+  it("uses legacy thread and distinct project storage keys", () => {
+    assert.equal(filesExpandedStorageKey("thread:thread-1"), "dory-thread-files-expanded:thread-1");
+    assert.equal(filesExpandedStorageKey("project:project-1"), "dory-project-files-expanded:project-1");
+  });
+
   it("tracks open, dirty, save, own-save echo, and disk conflict", () => {
-    const tid = "test-thread-1";
+    const tid = "thread:test-thread-1";
     fileBuffers.reset(tid);
 
     fileBuffers.open(tid, "a.ts", { preview: true });

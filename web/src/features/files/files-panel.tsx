@@ -14,8 +14,9 @@ import { ApiError } from "../../api/http";
 import { qk } from "../../api/queries/keys";
 import type { FsStatusEntry } from "../../api/types.gen";
 import { fileBuffers, useThreadBuffers } from "../../lib/files/buffers";
-import { filesApi } from "../../lib/files/client";
+import { makeFilesClient } from "../../lib/files/client";
 import { FileEventsClient } from "../../lib/files/events";
+import { scopeKey, type FilesScope } from "../../lib/files/scope";
 import { useEditorVim } from "../../lib/files/vim";
 import { merge3 } from "../../lib/merge3";
 import { EditorTabs } from "./editor-tabs";
@@ -29,13 +30,15 @@ const DiffView = lazy(() => import("./diff-view"));
 const EMPTY_STATUS: FsStatusEntry[] = [];
 
 type FilesPanelProps = {
-  threadId: string;
+  scope: FilesScope;
   active: boolean;
 };
 
-export function FilesPanel({ threadId, active }: FilesPanelProps) {
+export function FilesPanel({ scope, active }: FilesPanelProps) {
+  const key = scopeKey(scope);
+  const client = useMemo(() => makeFilesClient(scope), [key]);
   const qc = useQueryClient();
-  const state = useThreadBuffers(threadId);
+  const state = useThreadBuffers(key);
   const [sidebarMode, setSidebarMode] = useState<"tree" | "search">("tree");
   const [sidebarWidth, setSidebarWidth] = useState(230);
   const [mobileShowEditor, setMobileShowEditor] = useState(false);
@@ -49,8 +52,8 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
   const activeFile = state.active ? state.files[state.active] : undefined;
 
   const statusQuery = useQuery({
-    queryKey: qk.fsStatus(threadId),
-    queryFn: ({ signal }) => filesApi.status(threadId, signal),
+    queryKey: qk.fsStatus(key),
+    queryFn: ({ signal }) => client.status(signal),
     enabled: active,
     refetchInterval: polling ? 5000 : false,
   });
@@ -60,9 +63,9 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
   const loadFile = useCallback(
     async (path: string, force = false) => {
       try {
-        const f = await filesApi.read(threadId, path);
+        const f = await client.read(path);
         fileBuffers.loaded(
-          threadId,
+          key,
           path,
           {
             content: f.content,
@@ -76,13 +79,13 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
         );
       } catch (err) {
         fileBuffers.loadError(
-          threadId,
+          key,
           path,
           err instanceof Error ? err.message : "No se pudo leer el archivo",
         );
       }
     },
-    [threadId],
+    [client, key],
   );
 
   useEffect(() => {
@@ -92,8 +95,8 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
 
   // Original content for diff view.
   const originalQuery = useQuery({
-    queryKey: qk.fsOriginal(threadId, activeFile?.path ?? "", "HEAD"),
-    queryFn: ({ signal }) => filesApi.original(threadId, activeFile!.path, "HEAD", signal),
+    queryKey: qk.fsOriginal(key, activeFile?.path ?? "", "HEAD"),
+    queryFn: ({ signal }) => client.original(activeFile!.path, "HEAD", signal),
     enabled: active && !!activeFile && activeFile.view === "diff" && diskPreviewContent === null,
   });
 
@@ -105,37 +108,37 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
 
   // Real-time SSE watcher.
   useEffect(() => {
-    const client = new FileEventsClient(threadId, {
+    const events = new FileEventsClient(client, {
       onFallback: (fb) => setPolling(fb),
       onEvent: (ev) => {
         if (ev.type === "status") {
-          void qc.invalidateQueries({ queryKey: qk.fsStatus(threadId) });
+          void qc.invalidateQueries({ queryKey: qk.fsStatus(key) });
           return;
         }
         if (ev.type === "created" || ev.type === "removed") {
-          void qc.invalidateQueries({ queryKey: qk.fsTree(threadId, ev.dir ?? "") });
-          void qc.invalidateQueries({ queryKey: qk.fsStatus(threadId) });
+          void qc.invalidateQueries({ queryKey: qk.fsTree(key, ev.dir ?? "") });
+          void qc.invalidateQueries({ queryKey: qk.fsStatus(key) });
         }
         if (!ev.path) return;
-        const cur = fileBuffers.get(threadId).files[ev.path];
+        const cur = fileBuffers.get(key).files[ev.path];
         if (!cur) return;
 
         if (ev.type === "removed") {
-          fileBuffers.diskRemoved(threadId, ev.path);
+          fileBuffers.diskRemoved(key, ev.path);
           return;
         }
         if (ev.type === "changed" || ev.type === "created") {
-          if (fileBuffers.isOwnSave(threadId, ev.path)) return;
+          if (fileBuffers.isOwnSave(key, ev.path)) return;
           if (!cur.dirty) {
             void loadFile(ev.path, true);
           } else {
-            fileBuffers.diskChanged(threadId, ev.path);
+            fileBuffers.diskChanged(key, ev.path);
           }
         }
       },
     });
-    return () => client.close();
-  }, [threadId, qc, loadFile]);
+    return () => events.close();
+  }, [client, key, qc, loadFile]);
 
   // Warn on window unload if any file has unsaved changes.
   useEffect(() => {
@@ -150,87 +153,87 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
   }, []);
 
   const handleSave = useCallback(async () => {
-    const f = state.active ? fileBuffers.get(threadId).files[state.active] : undefined;
+    const f = state.active ? fileBuffers.get(key).files[state.active] : undefined;
     if (!f || f.readOnly || f.binary || f.tooLarge) return;
     setSaving(true);
     setSaveError(null);
     try {
-      const saved = await filesApi.write(threadId, f.path, f.text, f.version);
-      fileBuffers.saved(threadId, f.path, f.text, saved.version);
-      void qc.invalidateQueries({ queryKey: qk.fsStatus(threadId) });
+      const saved = await client.write(f.path, f.text, f.version);
+      fileBuffers.saved(key, f.path, f.text, saved.version);
+      void qc.invalidateQueries({ queryKey: qk.fsStatus(key) });
     } catch (err) {
       if (err instanceof ApiError && err.code === "revision_conflict") {
         const diskVer = typeof err.params?.version === "string" ? err.params.version : undefined;
-        fileBuffers.diskChanged(threadId, f.path, diskVer);
+        fileBuffers.diskChanged(key, f.path, diskVer);
       } else {
         setSaveError(err instanceof Error ? err.message : "No se pudo guardar");
       }
     } finally {
       setSaving(false);
     }
-  }, [threadId, state.active, qc]);
+  }, [client, key, state.active, qc]);
 
   const handleCloseTab = useCallback(
     (path: string) => {
-      const f = fileBuffers.get(threadId).files[path];
+      const f = fileBuffers.get(key).files[path];
       if (f?.dirty && !window.confirm(`"${path}" tiene cambios sin guardar. ¿Cerrar igualmente?`)) {
         return;
       }
-      fileBuffers.close(threadId, path);
+      fileBuffers.close(key, path);
     },
-    [threadId],
+    [key],
   );
 
   const handleTreeOpen = useCallback(
     (path: string, preview: boolean) => {
-      fileBuffers.open(threadId, path, { preview });
+      fileBuffers.open(key, path, { preview });
       setMobileShowEditor(true);
     },
-    [threadId],
+    [key],
   );
 
   const handleTreeRenamed = useCallback(
-    (from: string, to: string) => fileBuffers.renamed(threadId, from, to),
-    [threadId],
+    (from: string, to: string) => fileBuffers.renamed(key, from, to),
+    [key],
   );
 
   const handleTreeDeleted = useCallback(
-    (path: string) => fileBuffers.diskRemoved(threadId, path),
-    [threadId],
+    (path: string) => fileBuffers.diskRemoved(key, path),
+    [key],
   );
 
   const handleMerge = useCallback(async () => {
     if (!activeFile) return;
     try {
-      const disk = await filesApi.read(threadId, activeFile.path);
+      const disk = await client.read(activeFile.path);
       const merged = merge3(activeFile.base, activeFile.text, disk.content, "Disco");
-      fileBuffers.edit(threadId, activeFile.path, merged.text);
-      fileBuffers.keepMine(threadId, activeFile.path, disk.version);
+      fileBuffers.edit(key, activeFile.path, merged.text);
+      fileBuffers.keepMine(key, activeFile.path, disk.version);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "No se pudo combinar");
     }
-  }, [threadId, activeFile]);
+  }, [client, key, activeFile]);
 
   const handleViewDiskDiff = useCallback(async () => {
     if (!activeFile) return;
     try {
-      const disk = await filesApi.read(threadId, activeFile.path);
+      const disk = await client.read(activeFile.path);
       setDiskPreviewContent(disk.content);
-      fileBuffers.setView(threadId, activeFile.path, "diff");
+      fileBuffers.setView(key, activeFile.path, "diff");
     } catch {
       // ignore
     }
-  }, [threadId, activeFile]);
+  }, [client, key, activeFile]);
 
   const handleKeepMine = useCallback(async () => {
     if (!activeFile) return;
     try {
-      const disk = await filesApi.read(threadId, activeFile.path);
-      fileBuffers.keepMine(threadId, activeFile.path, disk.version);
+      const disk = await client.read(activeFile.path);
+      fileBuffers.keepMine(key, activeFile.path, disk.version);
     } catch {
       // ignore
     }
-  }, [threadId, activeFile]);
+  }, [client, key, activeFile]);
 
   const toggleVim = () => {
     setVimEnabled(!vimEnabled);
@@ -242,7 +245,7 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
     if (modifiedPaths.length === 0) return;
     const idx = activeFile ? modifiedPaths.indexOf(activeFile.path) : -1;
     const nextIdx = idx === -1 ? 0 : (idx + delta + modifiedPaths.length) % modifiedPaths.length;
-    fileBuffers.open(threadId, modifiedPaths[nextIdx], { preview: false, view: "diff" });
+    fileBuffers.open(key, modifiedPaths[nextIdx], { preview: false, view: "diff" });
     setMobileShowEditor(true);
   };
 
@@ -324,7 +327,8 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
         <div className="min-h-0 flex-1">
           {sidebarMode === "tree" ? (
             <FileTree
-              threadId={threadId}
+              scope={scope}
+              client={client}
               activePath={state.active}
               statusEntries={statusEntries}
               onOpen={handleTreeOpen}
@@ -333,9 +337,10 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
             />
           ) : (
             <SearchView
-              threadId={threadId}
+              scope={scope}
+              client={client}
               onJump={(path, line, col) => {
-                fileBuffers.open(threadId, path, { preview: false, view: "editor", line, col });
+                fileBuffers.open(key, path, { preview: false, view: "editor", line, col });
                 setMobileShowEditor(true);
               }}
             />
@@ -359,8 +364,8 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
           tabs={state.tabs}
           active={state.active}
           files={state.files}
-          onSelect={(path) => fileBuffers.setActive(threadId, path)}
-          onPin={(path) => fileBuffers.pin(threadId, path)}
+          onSelect={(path) => fileBuffers.setActive(key, path)}
+          onPin={(path) => fileBuffers.pin(key, path)}
           onClose={handleCloseTab}
         />
 
@@ -421,7 +426,7 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
                     type="button"
                     onClick={() => {
                       setDiskPreviewContent(null);
-                      fileBuffers.setView(threadId, activeFile.path, "editor");
+                      fileBuffers.setView(key, activeFile.path, "editor");
                     }}
                     className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] ${
                       activeFile.view === "editor"
@@ -436,7 +441,7 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
                     type="button"
                     onClick={() => {
                       setDiskPreviewContent(null);
-                      fileBuffers.setView(threadId, activeFile.path, "diff");
+                      fileBuffers.setView(key, activeFile.path, "diff");
                     }}
                     className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] ${
                       activeFile.view === "diff"
@@ -522,7 +527,7 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
                         }
                         value={activeFile.text}
                         readOnly={activeFile.readOnly}
-                        onChange={(next) => fileBuffers.edit(threadId, activeFile.path, next)}
+                        onChange={(next) => fileBuffers.edit(key, activeFile.path, next)}
                         onSave={() => void handleSave()}
                       />
                     )
@@ -533,7 +538,7 @@ export function FilesPanel({ threadId, active }: FilesPanelProps) {
                       readOnly={activeFile.readOnly}
                       vimEnabled={vimEnabled}
                       cursor={activeFile.cursor}
-                      onChange={(next) => fileBuffers.edit(threadId, activeFile.path, next)}
+                      onChange={(next) => fileBuffers.edit(key, activeFile.path, next)}
                       onSave={() => void handleSave()}
                       onClose={() => handleCloseTab(activeFile.path)}
                       onVimModeChange={setVimMode}

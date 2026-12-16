@@ -23,7 +23,9 @@ import {
 import { ContextMenu } from "../../components/context-menu";
 import type { FsEntry, FsStatusEntry } from "../../api/types.gen";
 import { qk } from "../../api/queries/keys";
-import { filesApi } from "../../lib/files/client";
+import type { FilesClient } from "../../lib/files/client";
+import { filesExpandedStorageKey } from "../../lib/files/buffers";
+import { scopeKey as getScopeKey, type FilesScope } from "../../lib/files/scope";
 import {
   baseName,
   buildFolderStatusMap,
@@ -34,10 +36,11 @@ import {
   statusColorClass,
   strongerStatus,
 } from "../../lib/files/tree";
-import { storage, storageKeys } from "../../lib/storage";
+import { storage } from "../../lib/storage";
 
 type FileTreeProps = {
-  threadId: string;
+  scope: FilesScope;
+  client: FilesClient;
   activePath: string | null;
   statusEntries: FsStatusEntry[];
   onOpen: (path: string, preview: boolean) => void;
@@ -93,18 +96,21 @@ function iconForEntry(name: string, kind: string, open: boolean) {
 }
 
 export const FileTree = memo(function FileTree({
-  threadId,
+  scope,
+  client,
   activePath,
   statusEntries,
   onOpen,
   onRenamed,
   onDeleted,
 }: FileTreeProps) {
+  const scopeKey = getScopeKey(scope);
+  const expandedKey = filesExpandedStorageKey(scopeKey);
   const qc = useQueryClient();
   const [filter, setFilter] = useState("");
   const [onlyModified, setOnlyModified] = useState(false);
   const [expanded, setExpanded] = useState<string[]>(() =>
-    storage.getJSON<string[]>(storageKeys.threadFilesExpanded(threadId), []),
+    storage.getJSON<string[]>(expandedKey, []),
   );
   const [creating, setCreating] = useState<CreateState | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -112,13 +118,13 @@ export const FileTree = memo(function FileTree({
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    setExpanded(storage.getJSON<string[]>(storageKeys.threadFilesExpanded(threadId), []));
-  }, [threadId]);
+    setExpanded(storage.getJSON<string[]>(expandedKey, []));
+  }, [expandedKey]);
 
   const toggleDir = (dir: string) => {
     setExpanded((prev) => {
       const next = prev.includes(dir) ? prev.filter((d) => d !== dir) : [...prev, dir];
-      storage.setJSON(storageKeys.threadFilesExpanded(threadId), next);
+      storage.setJSON(expandedKey, next);
       return next;
     });
   };
@@ -128,7 +134,7 @@ export const FileTree = memo(function FileTree({
     setExpanded((prev) => {
       if (prev.includes(dir)) return prev;
       const next = [...prev, dir];
-      storage.setJSON(storageKeys.threadFilesExpanded(threadId), next);
+      storage.setJSON(expandedKey, next);
       return next;
     });
   };
@@ -137,8 +143,8 @@ export const FileTree = memo(function FileTree({
   const folderStatus = useMemo(() => buildFolderStatusMap(statusEntries), [statusEntries]);
 
   const invalidateDir = (dir: string) => {
-    void qc.invalidateQueries({ queryKey: qk.fsTree(threadId, dir) });
-    void qc.invalidateQueries({ queryKey: qk.fsStatus(threadId) });
+    void qc.invalidateQueries({ queryKey: qk.fsTree(scopeKey, dir) });
+    void qc.invalidateQueries({ queryKey: qk.fsStatus(scopeKey) });
   };
 
   const handleCreate = async (dir: string, kind: "file" | "dir", name: string) => {
@@ -148,7 +154,7 @@ export const FileTree = memo(function FileTree({
     const fullPath = dir ? `${dir}/${trimmed}` : trimmed;
     try {
       setActionError(null);
-      await filesApi.create(threadId, fullPath, kind);
+      await client.create(fullPath, kind);
       invalidateDir(dir);
       if (kind === "file") onOpen(fullPath, false);
       else ensureExpanded(fullPath);
@@ -165,7 +171,7 @@ export const FileTree = memo(function FileTree({
     const to = dir ? `${dir}/${trimmed}` : trimmed;
     try {
       setActionError(null);
-      await filesApi.move(threadId, from, to);
+      await client.move(from, to);
       invalidateDir(dir);
       onRenamed(from, to);
     } catch (err) {
@@ -178,7 +184,7 @@ export const FileTree = memo(function FileTree({
     if (!window.confirm(`¿Borrar ${label}?`)) return;
     try {
       setActionError(null);
-      await filesApi.remove(threadId, path);
+      await client.remove(path);
       invalidateDir(parentDir(path));
       onDeleted(path);
     } catch (err) {
@@ -281,7 +287,8 @@ export const FileTree = memo(function FileTree({
           )
         ) : (
           <TreeBranch
-            threadId={threadId}
+            scopeKey={scopeKey}
+            client={client}
             dir=""
             depth={0}
             filter={filter}
@@ -481,7 +488,8 @@ function ModifiedTreeBranch({
 }
 
 type TreeBranchProps = {
-  threadId: string;
+  scopeKey: string;
+  client: FilesClient;
   dir: string;
   depth: number;
   filter: string;
@@ -501,7 +509,8 @@ type TreeBranchProps = {
 };
 
 function TreeBranch({
-  threadId,
+  scopeKey,
+  client,
   dir,
   depth,
   filter,
@@ -520,8 +529,8 @@ function TreeBranch({
   onRenameCancel,
 }: TreeBranchProps) {
   const { data, isLoading, error } = useQuery({
-    queryKey: qk.fsTree(threadId, dir),
-    queryFn: ({ signal }) => filesApi.list(threadId, dir, signal),
+    queryKey: qk.fsTree(scopeKey, dir),
+    queryFn: ({ signal }) => client.list(dir, signal),
     staleTime: 10_000,
   });
 
@@ -609,7 +618,8 @@ function TreeBranch({
             </button>
             {isOpen && (
               <TreeBranch
-                threadId={threadId}
+                scopeKey={scopeKey}
+                client={client}
                 dir={entry.path}
                 depth={depth + 1}
                 filter={filter}
