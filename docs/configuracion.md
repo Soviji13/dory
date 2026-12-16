@@ -1,6 +1,14 @@
 # Configuración
 
-Dory lee `~/.config/dory/config.toml` (o el fichero de `DORY_CONFIG`). Cada clave se puede sobrescribir con su variable de entorno. Ver `config.example.toml`.
+Si `DORY_CONFIG` contiene una ruta, Dory lee ese archivo. En caso contrario, busca `config.toml` en la ubicación predeterminada del sistema.
+
+| Sistema | Archivo |
+|---|---|
+| macOS | `~/Library/Application Support/dory/config.toml` |
+| Linux | `$XDG_CONFIG_HOME/dory/config.toml` o `~/.config/dory/config.toml` si la variable está vacía o sin definir |
+| Windows | `%AppData%\dory\config.toml` |
+
+Las variables de entorno de la tabla siguiente tienen prioridad sobre los valores del archivo. Consulta también `config.example.toml`.
 
 | Clave | Variable | Por defecto | Qué es |
 |---|---|---|---|

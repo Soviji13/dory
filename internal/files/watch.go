@@ -266,23 +266,32 @@ func (r *watchRoom) broadcast(ev Event) {
 	}
 }
 
-func (r *watchRoom) addDir(dir string) bool {
+func (r *watchRoom) markOverflow() {
 	r.mu.Lock()
 	if r.overflow {
 		r.mu.Unlock()
-		return false
+		return
 	}
+	r.overflow = true
+	r.mu.Unlock()
+	r.broadcast(Event{Type: "overflow"})
+}
+
+func (r *watchRoom) addDir(dir string) bool {
+	r.mu.Lock()
 	if r.watched >= r.maxDirs {
-		r.overflow = true
 		r.mu.Unlock()
-		r.broadcast(Event{Type: "overflow"})
+		r.markOverflow()
 		return false
 	}
-	r.watched++
 	r.mu.Unlock()
 	if err := r.w.Add(dir); err != nil {
-		return false
+		r.markOverflow()
+		return true
 	}
+	r.mu.Lock()
+	r.watched++
+	r.mu.Unlock()
 	return true
 }
 
@@ -359,12 +368,19 @@ func (r *watchRoom) run() {
 		}
 	}
 
+	errorsCh := r.w.Errors()
 	for {
 		select {
 		case <-r.done:
 			return
-		case <-r.w.Errors():
-			// Ignore transient watcher errors.
+		case err, ok := <-errorsCh:
+			if !ok {
+				errorsCh = nil
+				continue
+			}
+			if err != nil {
+				r.markOverflow()
+			}
 		case ev, ok := <-r.w.Events():
 			if !ok {
 				return
