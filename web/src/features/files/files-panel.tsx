@@ -18,6 +18,7 @@ import { ApiError } from "../../api/http";
 import { qk } from "../../api/queries/keys";
 import { threadsApi } from "../../api/threads";
 import type { FsStatusEntry } from "../../api/types.gen";
+import { DictationField } from "../composer/dictation-field";
 import { useLaunchForm } from "../composer/launch-picker";
 import { fileBuffers, useThreadBuffers } from "../../lib/files/buffers";
 import { makeFilesClient } from "../../lib/files/client";
@@ -54,7 +55,8 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
   const navigate = useNavigate();
   // Defaults for a fresh thread when asking about a selection from the
   // project editor; unused for thread scopes (the message goes to that thread).
-  const askLaunch = useLaunchForm({ section: "editor-ask", project: scope.kind === "project" ? scope.id : undefined });
+  const [askMode, setAskMode] = useState<"code" | "chat">("code");
+  const askLaunch = useLaunchForm({ section: "editor-ask", mode: askMode, project: scope.kind === "project" ? scope.id : undefined });
   const state = useThreadBuffers(key);
   const [sidebarMode, setSidebarMode] = useState<"tree" | "search">("tree");
   const [sidebarWidth, setSidebarWidth] = useState(230);
@@ -319,7 +321,10 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
         }
         const created = await threadsApi.createThread({
           ...askLaunch.value,
-          project_id: scope.id,
+          mode: askMode,
+          // Code threads work on the file's project; chat threads carry only
+          // the fragment included in the prompt.
+          ...(askMode === "code" ? { project_id: scope.id } : {}),
           title: `Pregunta sobre ${baseName(sel.path)}:${sel.startLine}`,
           text: prompt,
         });
@@ -330,7 +335,7 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
     } finally {
       setAskBusy(false);
     }
-  }, [activeSelection, askQuestion, askBusy, scope, askLaunch, navigate]);
+  }, [activeSelection, askQuestion, askBusy, scope, askLaunch, askMode, navigate]);
 
   // Dropping a tab onto the editor area opens it split on that side.
   const onEditorDragOver = (e: React.DragEvent) => {
@@ -463,6 +468,25 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
 
   const splitDiffPending = splitFile?.view === "diff" && splitOriginalQuery.isPending;
 
+  // In diff mode, surface git's LF→CRLF warning (from the server) or a
+  // line-ending mismatch between the buffer and the repo version.
+  const diffEolNotice = (() => {
+    if (!activeFile || activeFile.view !== "diff") return null;
+    if (originalQuery.data?.eol_warning) return originalQuery.data.eol_warning;
+    const original = diskPreviewContent ?? originalQuery.data?.content;
+    if (original === undefined) return null;
+    const bufCRLF = activeFile.text.includes("\r\n");
+    const origCRLF = original.includes("\r\n");
+    if (bufCRLF && !origCRLF && original.includes("\n")) {
+      return "Tu copia usa finales de línea CRLF y la versión del repositorio, LF: git los normalizará al hacer commit y el diff puede mostrar el archivo entero como cambiado.";
+    }
+    if (!bufCRLF && origCRLF) {
+      return "Tu copia usa finales de línea LF y la versión del repositorio, CRLF: git avisará «LF will be replaced by CRLF» al tocar el archivo.";
+    }
+    return null;
+  })();
+  const splitDiffNotice = splitFile?.view === "diff" ? (splitOriginalQuery.data?.eol_warning ?? null) : null;
+
   // The split pane: a second file shown next to the active one.
   const splitPane = splitFile ? (
     <div
@@ -487,6 +511,15 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
           <X weight="regular" className="size-3.5" />
         </button>
       </div>
+      {splitDiffNotice && (
+        <div
+          className="flex items-center gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-800 dark:text-amber-300"
+          title={splitDiffNotice}
+        >
+          <Warning weight="regular" className="size-3.5 shrink-0" />
+          <span className="truncate">{splitDiffNotice}</span>
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-hidden">
         {splitFile.loading ? (
           <div className="grid h-full place-items-center text-xs text-slate-400 dark:text-muted">Cargando archivo...</div>
@@ -854,10 +887,38 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
                 <pre className="mb-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-100 p-2 font-mono text-[11px] text-slate-700 dark:bg-raised dark:text-text-secondary">
                   {activeSelection.text.length > 1500 ? `${activeSelection.text.slice(0, 1500)}\n…` : activeSelection.text}
                 </pre>
-                <textarea
+                {scope.kind === "project" && (
+                  <div className="mb-2 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center rounded border border-slate-200 p-0.5 dark:border-border" role="radiogroup" aria-label="Modo de la pregunta">
+                        {(["code", "chat"] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            role="radio"
+                            aria-checked={askMode === m}
+                            onClick={() => setAskMode(m)}
+                            className={`rounded px-1.5 py-0.5 text-[11px] ${
+                              askMode === m
+                                ? "bg-slate-200/80 text-slate-900 dark:bg-raised dark:text-text"
+                                : "text-slate-500 dark:text-muted"
+                            }`}
+                          >
+                            {m === "code" ? "Código" : "Chat"}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="min-w-0 flex-1 truncate text-right text-[11px] text-slate-400 dark:text-muted">
+                        {askMode === "code" ? "Hilo en el proyecto del archivo" : "Chat sin proyecto"}
+                      </span>
+                    </div>
+                    {askLaunch.fields}
+                  </div>
+                )}
+                <DictationField
                   autoFocus
                   value={askQuestion}
-                  onChange={(e) => setAskQuestion(e.target.value)}
+                  onValue={setAskQuestion}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
@@ -871,7 +932,6 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
                   rows={3}
                   placeholder="¿Qué hace este código? ¿Qué haría si…?"
                   aria-label="Pregunta sobre el fragmento seleccionado"
-                  className="w-full resize-none rounded border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:ring-1 focus:ring-accent dark:border-border dark:bg-canvas dark:text-text dark:placeholder:text-muted"
                 />
                 <p className="mt-1 text-[11px] text-slate-400 dark:text-muted">
                   La IA puede consultar el resto del archivo si lo necesita; la pregunta se centra en el fragmento.
@@ -915,6 +975,16 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
             {saveError && (
               <div className="border-b border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs text-rose-600 dark:text-rose-400">
                 {saveError}
+              </div>
+            )}
+
+            {diffEolNotice && (
+              <div
+                className="flex items-center gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 font-mono text-[11px] text-amber-800 dark:text-amber-300"
+                title={diffEolNotice}
+              >
+                <Warning weight="regular" className="size-3.5 shrink-0" />
+                <span className="truncate">{diffEolNotice}</span>
               </div>
             )}
 
