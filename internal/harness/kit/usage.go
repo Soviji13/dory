@@ -57,11 +57,7 @@ func Ask(ctx context.Context, cmd *exec.Cmd, requests []string, read func(line [
 	if err = full.Start(); err != nil {
 		return err
 	}
-	defer func() {
-		in.Close()
-		cancel()
-		full.Wait()
-	}()
+	defer finishQuery(full, in, out, cancel)
 	if _, err = io.WriteString(in, strings.Join(requests, "\n")+"\n"); err != nil {
 		return err
 	}

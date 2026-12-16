@@ -28,8 +28,7 @@ func ReadModelCatalog(ctx context.Context, bin string, env []string, args []stri
 	if err := cmd.Start(); err != nil {
 		return nil
 	}
-	defer cmd.Wait()
-	defer cancel()
+	defer finishQuery(cmd, stdin, stdout, cancel)
 	if _, err := stdin.Write([]byte(requests)); err != nil {
 		return nil
 	}

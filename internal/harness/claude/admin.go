@@ -36,6 +36,7 @@ func (Claude) InstallCommand() []string {
 // Usage sends Claude Code the get_usage control request, which answers
 // without a turn and costs nothing.
 func (c Claude) Usage(ctx context.Context) ([]harness.Window, error) {
+	c.renew(ctx)
 	request := `{"type":"control_request","request_id":"dory-usage","request":{"subtype":"get_usage"}}`
 	var out []harness.Window
 	err := kit.Ask(ctx, kit.WithEnv(cmdexec.Command(c.bin(), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"), c.Environ()), []string{request},
