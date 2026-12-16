@@ -111,19 +111,19 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
                 <button key={g.id} type="button" role="tab" aria-selected={on} disabled={busy} onClick={() => stack.select(g.id)}
                   className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition disabled:opacity-50 ${on ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900" : "border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-border dark:text-text-secondary dark:hover:bg-raised"}`}>
                   <KindIcon blocking={isBlocking(g)} />
-                  <span className="max-w-40 truncate">{groupLabel(g)}</span>
+                  <span className="max-w-40 truncate">{(on && q.header) || groupLabel(g)}</span>
                 </button>
               );
             })}
           </div>
         ) : (
           <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-muted">
-            <KindIcon blocking={!later} /><span className="truncate">{group.questions[0].header || "Pregunta"}</span>
+            <KindIcon blocking={!later} /><span className="truncate">{q.header || group.questions[0].header || "Pregunta"}</span>
           </div>
         )}
         <button type="button" className={`${nav} shrink-0`} aria-label="Plegar" title="Plegar" disabled={locked} onClick={() => stack.fold(true)}><CaretDown className="size-4" /></button>
       </div>
-      <div className="max-h-[45vh] overflow-y-auto px-4 pb-3 pt-2"
+      <div className="max-h-[45vh] overflow-y-auto px-4 pb-2 pt-2"
         onKeyDown={(e) => {
           const n = Number(e.key);
           if (!busy && n >= 1 && n <= (q.options?.length ?? 0) && !(e.target instanceof HTMLTextAreaElement)) {
@@ -131,20 +131,17 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
             stack.choose(q.options![n - 1].label);
           }
         }}>
-        {(total > 1 || group.failed) && (
-          <div className="mb-1 flex min-h-7 items-center gap-2 text-xs font-medium text-slate-500 dark:text-muted">
-            {q.header && q.header !== group.questions[0].header && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[0.6875rem] dark:bg-raised">{q.header}</span>}
-            {group.failed && <span className="text-red-600 dark:text-red-400">No enviada</span>}
-            {total > 1 && (
-              <span className="ml-auto flex shrink-0 items-center gap-0.5">
-                <button type="button" className={nav} aria-label="Pregunta anterior" title="Anterior" disabled={step === 0 || busy} onClick={stack.back}><CaretLeft className="size-4" /></button>
-                <span className="tabular-nums">{step + 1}/{total}</span>
-                <button type="button" className={nav} aria-label="Pregunta siguiente" title="Siguiente" disabled={last || busy} onClick={stack.forward}><CaretRight className="size-4" /></button>
-              </span>
-            )}
-          </div>
-        )}
-        <p className="mb-1.5 text-[0.9375rem] font-medium text-slate-900 dark:text-white">{cleanQuestionText(q.question)}</p>
+        {group.failed && <p className="text-xs font-medium text-red-600 dark:text-red-400">No enviada</p>}
+        <div className="mb-1 flex items-start gap-2">
+          <p className="min-w-0 flex-1 py-0.5 text-[0.9375rem] font-medium text-slate-900 dark:text-white">{cleanQuestionText(q.question)}</p>
+          {total > 1 && (
+            <span className="-mr-1 flex shrink-0 items-center gap-0.5 text-xs font-medium text-slate-500 dark:text-muted">
+              <button type="button" className={nav} aria-label="Pregunta anterior" title="Anterior" disabled={step === 0 || busy} onClick={stack.back}><CaretLeft className="size-4" /></button>
+              <span className="tabular-nums">{step + 1}/{total}</span>
+              <button type="button" className={nav} aria-label="Pregunta siguiente" title="Siguiente" disabled={last || busy} onClick={stack.forward}><CaretRight className="size-4" /></button>
+            </span>
+          )}
+        </div>
         {!!q.options?.length && (
           <div role={multi ? "group" : "radiogroup"} aria-label={cleanQuestionText(q.question)} className="-mx-2 space-y-0.5">
             {q.options.map((o, i) => {
@@ -164,23 +161,21 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
             })}
           </div>
         )}
-        <button type="button" aria-pressed={answering} disabled={locked} onClick={() => { stack.write(!answering); onWrite(); }}
-          className={`-mx-2 mt-0.5 flex w-[calc(100%+1rem)] items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-raised ${answering ? "bg-slate-100 text-slate-900 dark:bg-raised dark:text-white" : "text-slate-600 dark:text-text-secondary"}`}>
-          <span className="grid size-5 shrink-0 place-items-center"><PencilSimple className="size-4" /></span>
-          <span className="min-w-0 flex-1 truncate">{(!answering && stack.written) || (q.options?.length ? "Otra respuesta" : "Escribir respuesta")}</span>
-          {answering && <X aria-hidden="true" className="size-4 shrink-0" />}
-        </button>
-        {(!later || multi || stack.hasAnswer) && (
-          <div className="mt-2 flex items-center justify-end gap-2">
-            {!later && <button type="button" className={ghost} disabled={busy} onClick={stack.cancel}>Cancelar</button>}
-            {!later && total > 1 && <button type="button" className={ghost} disabled={busy} onClick={stack.skip}>Omitir</button>}
-            {(multi || stack.hasAnswer) && (
-              <button type="button" className={primary} disabled={busy || !stack.hasAnswer} onClick={stack.confirm}>
-                {!last ? "Siguiente" : group.failed ? "Reintentar" : "Responder"}
-              </button>
-            )}
-          </div>
-        )}
+        {/* While the box writes the answer, its own button confirms it. */}
+        <div className="-mx-2 mt-0.5 flex items-center gap-1">
+          <button type="button" aria-pressed={answering} disabled={locked} onClick={() => { stack.write(!answering); onWrite(); }}
+            className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-raised ${answering ? "bg-slate-100 text-slate-900 dark:bg-raised dark:text-white" : "text-slate-600 dark:text-text-secondary"}`}>
+            <span className="grid size-5 shrink-0 place-items-center">{answering ? <X className="size-4" /> : <PencilSimple className="size-4" />}</span>
+            <span className="min-w-0 flex-1 truncate">{(!answering && stack.written) || (q.options?.length ? "Otra respuesta" : "Escribir respuesta")}</span>
+          </button>
+          {!later && <button type="button" className={`${ghost} shrink-0`} disabled={busy} onClick={stack.cancel}>Cancelar</button>}
+          {!later && total > 1 && !stack.hasAnswer && <button type="button" className={`${ghost} shrink-0`} disabled={busy} onClick={stack.skip}>Omitir</button>}
+          {!answering && (multi || stack.hasAnswer) && (
+            <button type="button" className={`${primary} mr-2 shrink-0`} disabled={busy || !stack.hasAnswer} onClick={stack.confirm}>
+              {!last ? "Siguiente" : group.failed ? "Reintentar" : "Responder"}
+            </button>
+          )}
+        </div>
         <ErrorText error={stack.error} />
       </div>
     </div>
