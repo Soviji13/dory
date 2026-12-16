@@ -50,11 +50,12 @@ export type FileSelection = {
   text: string;
 };
 
-const doryLightTheme = EditorView.theme(
+function doryLightTheme(fontPx: number) {
+  return EditorView.theme(
   {
     "&": {
       height: "100%",
-      fontSize: "13px",
+      fontSize: `${fontPx}px`,
       backgroundColor: "transparent",
       color: "#0f172a",
     },
@@ -156,13 +157,15 @@ const doryLightTheme = EditorView.theme(
     },
   },
   { dark: false },
-);
+  );
+}
 
-const doryDarkTheme = EditorView.theme(
+function doryDarkTheme(fontPx: number) {
+  return EditorView.theme(
   {
     "&": {
       height: "100%",
-      fontSize: "13px",
+      fontSize: `${fontPx}px`,
       backgroundColor: "transparent",
       color: "var(--color-text, #e6e6e8)",
     },
@@ -305,7 +308,8 @@ const doryDarkTheme = EditorView.theme(
     },
   },
   { dark: true },
-);
+  );
+}
 
 const doryDarkHighlightStyle = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.operatorKeyword], color: "#c586c0" },
@@ -324,18 +328,15 @@ const doryDarkHighlightStyle = HighlightStyle.define([
   { tag: [t.invalid], color: "#f43f5e" },
 ]);
 
-export function doryEditorExtensions(dark: boolean) {
-  return dark
-    ? [doryDarkTheme, syntaxHighlighting(doryDarkHighlightStyle, { fallback: true })]
-    : [doryLightTheme, syntaxHighlighting(defaultHighlightStyle, { fallback: true })];
-}
-
 export const EDITOR_BASE_FONT_PX = 13;
 
-// doryZoomExtension scales the base 13px editor font by the user's zoom
-// percent (Ajustes → Editor). Placed after the colour themes so it wins.
-export function doryZoomExtension(percent: number) {
-  return EditorView.theme({ "&": { fontSize: `${(EDITOR_BASE_FONT_PX * percent) / 100}px` } });
+// The zoom percent (Ajustes → Editor) scales the themes' base font size
+// directly: inside the same theme spec that sets 13px, so it always wins.
+export function doryEditorExtensions(dark: boolean, zoomPercent = 100) {
+  const fontPx = (EDITOR_BASE_FONT_PX * zoomPercent) / 100;
+  return dark
+    ? [doryDarkTheme(fontPx), syntaxHighlighting(doryDarkHighlightStyle, { fallback: true })]
+    : [doryLightTheme(fontPx), syntaxHighlighting(defaultHighlightStyle, { fallback: true })];
 }
 
 export function selectionCodeRef(view: EditorView, path: string): CodeRef | undefined {
@@ -498,7 +499,6 @@ export default function CodeEditor({
   const vimComp = useRef(new Compartment());
   const roComp = useRef(new Compartment());
   const themeComp = useRef(new Compartment());
-  const zoomComp = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   const onSelectionChangeRef = useRef(onSelectionChange);
   const onSaveRef = useRef(onSave);
@@ -562,8 +562,7 @@ export default function CodeEditor({
           effects: [
             vimComp.current.reconfigure(vimEnabled ? vim() : []),
             roComp.current.reconfigure(EditorState.readOnly.of(readOnly)),
-            themeComp.current.reconfigure(doryEditorExtensions(dark)),
-            zoomComp.current.reconfigure(doryZoomExtension(editorZoom)),
+            themeComp.current.reconfigure(doryEditorExtensions(dark, editorZoom)),
           ],
         }).state
       : EditorState.create({
@@ -583,8 +582,7 @@ export default function CodeEditor({
             bracketMatching(),
             closeBrackets(),
             highlightSelectionMatches(),
-            themeComp.current.of(doryEditorExtensions(dark)),
-            zoomComp.current.of(doryZoomExtension(editorZoom)),
+            themeComp.current.of(doryEditorExtensions(dark, editorZoom)),
             saveKeymap,
             keymap.of([
               ...closeBracketsKeymap,
@@ -675,23 +673,14 @@ export default function CodeEditor({
     else onVimModeRef.current?.("NORMAL");
   }, [vimEnabled]);
 
-  // Toggle theme dynamically.
+  // Toggle theme and editor zoom (Ajustes → Editor) dynamically.
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: themeComp.current.reconfigure(doryEditorExtensions(dark)),
+      effects: themeComp.current.reconfigure(doryEditorExtensions(dark, editorZoom)),
     });
-  }, [dark]);
-
-  // Apply the editor zoom (Ajustes → Editor) without rebuilding the editor.
-  useEffect(() => {
-    const view = viewRef.current;
-    if (!view) return;
-    view.dispatch({
-      effects: zoomComp.current.reconfigure(doryZoomExtension(editorZoom)),
-    });
-  }, [editorZoom]);
+  }, [dark, editorZoom]);
 
   // Toggle readOnly dynamically.
   useEffect(() => {

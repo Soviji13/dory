@@ -10,7 +10,6 @@ import { registerCodeSelectionSource } from "../chat/quote-selection";
 import {
   doryEditorExtensions,
   doryLineNumbers,
-  doryZoomExtension,
   selectionCodeRef,
   selectionInfo,
   type FileSelection,
@@ -40,7 +39,6 @@ export default function DiffView({
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const themeComp = useRef(new Compartment());
-  const zoomComp = useRef(new Compartment());
   const roComp = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   const onSelectionChangeRef = useRef(onSelectionChange);
@@ -82,8 +80,7 @@ export default function DiffView({
         extensions: [
           langComp.of([]),
           doryLineNumbers(path),
-          themeComp.current.of(doryEditorExtensions(dark)),
-          zoomComp.current.of(doryZoomExtension(editorZoom)),
+          themeComp.current.of(doryEditorExtensions(dark, editorZoom)),
           roComp.current.of(EditorState.readOnly.of(readOnly)),
           saveKeymap,
           keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -119,12 +116,12 @@ export default function DiffView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, original]);
 
-  // Toggle theme dynamically.
+  // Toggle theme and editor zoom (Ajustes → Editor) dynamically.
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: themeComp.current.reconfigure(doryEditorExtensions(dark)),
+      effects: themeComp.current.reconfigure(doryEditorExtensions(dark, editorZoom)),
     });
-  }, [dark]);
+  }, [dark, editorZoom]);
 
   // Toggle read-only dynamically.
   useEffect(() => {
@@ -133,12 +130,6 @@ export default function DiffView({
     });
   }, [readOnly]);
 
-  // Apply the editor zoom (Ajustes → Editor) without rebuilding the diff.
-  useEffect(() => {
-    viewRef.current?.dispatch({
-      effects: zoomComp.current.reconfigure(doryZoomExtension(editorZoom)),
-    });
-  }, [editorZoom]);
 
   return (
     <div
