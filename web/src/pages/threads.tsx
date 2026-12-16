@@ -6,7 +6,7 @@ import { Archive,ArrowBendUpLeft,CaretRight,ChatCircle,FolderSimplePlus,Magnifyi
 import { Link,Outlet,useNavigate,useParams } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type MouseEvent,type ReactNode,type RefObject,type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type MouseEvent,type ReactNode,type PointerEvent as ReactPointerEvent } from "react";
 import { api,repoName,type Project,type Thread } from "../api/client";
 import { qk } from "../api/queries/keys";
 import { useMesh,useNode,useProjects,useRepositories } from "../api/queries/hooks";
@@ -20,6 +20,7 @@ import { useThreadMenu } from "../features/thread/thread-menu";
 import { ThreadRefs,useThreadRefs,type GhRef } from "../features/thread/thread-refs";
 import { storage,storageKeys } from "../lib/storage";
 import { useSwipeDrawer } from "../lib/swipe";
+import { useMobile } from "../lib/use-mobile";
 import { events,useEmitter } from "../lib/store";
 import { clearNewThreadDraft,clearThreadDraft,useNewThreadDraft,useThreadDrafts,type NewThreadDraft } from "../lib/thread-drafts";
 import { ThreadsFold } from "../lib/threads-fold";
@@ -29,7 +30,11 @@ import { NewThread } from "./home";
 import { NewProject } from "./projects";
 
 const LIST_W = 336;
-const clampList = (w: number) => Math.round(Math.min(Math.max(w, 240), 560));
+const LIST_MIN = 240;
+const LIST_MAX = 560;
+const CHAT_MIN = 320;
+const PANEL_RESERVE = 320;
+const clampList = (w: number, max = LIST_MAX) => Math.round(Math.min(Math.max(w, LIST_MIN), Math.max(LIST_MIN, max)));
 
 // Threads keeps the list of threads on the left and the open one on the right.
 export function Threads() {
@@ -89,33 +94,73 @@ export function Threads() {
         ];
     setSectionMenu({ x: e.clientX, y: e.clientY, actions, label: `Acciones de ${title}` });
   };
-  const listScroller = useRef<HTMLDivElement>(null);
+  const [listScroller, setListScroller] = useState<HTMLDivElement | null>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const [frameWidth, setFrameWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const update = () => setFrameWidth(el.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const [addingProject, setAddingProject] = useState(false);
   // On desktop the thread list folds away while a thread is open; remembered in this browser.
   const [listFolded, setListFolded] = useState(() => { try { return storage.get(storageKeys.threadsFolded) === "1"; } catch { return false; } });
   const foldList = (v: boolean) => { setListFolded(v); try { storage.set(storageKeys.threadsFolded, v ? "1" : "0"); } catch { /* per-browser only */ } };
   // On mobile the thread list is a full-screen drawer closed by default,
   // opened via the top-left button or by swiping right (and closed by swiping left).
+  const mobile = useMobile();
   const [mobileOpen, setMobileOpen] = useState(false);
   // Swipes are ignored inside tables, code blocks and other sideways scrollers.
   const { progress: swipeProgress, handlers: swipe } = useSwipeDrawer({ side: "left", open: mobileOpen, setOpen: setMobileOpen });
   useEffect(() => { setMobileOpen(false); }, [threadId]);
+  useEffect(() => { if (!mobile) setMobileOpen(false); }, [mobile]);
+  const toggleList = () => {
+    if (mobile) setMobileOpen((v) => !v);
+    else foldList(!listFolded);
+  };
   const searchInput = useRef<HTMLInputElement>(null);
-  useEmitter(events.focusThreadSearch, () => { foldList(false); setMobileOpen(true); requestAnimationFrame(() => searchInput.current?.focus()); });
-  useEmitter(events.toggleThreadList, () => { foldList(!listFolded); setMobileOpen((v) => !v); });
+  useEmitter(events.focusThreadSearch, () => {
+    if (mobile) setMobileOpen(true);
+    else foldList(false);
+    requestAnimationFrame(() => searchInput.current?.focus());
+  });
+  useEmitter(events.toggleThreadList, toggleList);
   const folded = listFolded;
-  useCommand("thread-list", () => { foldList(!listFolded); setMobileOpen((v) => !v); });
-  // The list width is dragged from its right edge and kept per browser.
+  useCommand("thread-list", toggleList);
+  // The list width is dragged from its right edge and kept per browser; the
+  // effective width is limited to leave room for the chat and the side panel.
   const [listWidth, setListWidth] = useState(() => { try { return clampList(Number(storage.get(storageKeys.threadsWidth)) || LIST_W); } catch { return LIST_W; } });
+  const listMax = frameWidth > 0 ? Math.min(LIST_MAX, frameWidth - CHAT_MIN) : LIST_MAX;
+  const listMaxWithPanel = frameWidth > 0 ? Math.min(LIST_MAX, frameWidth - CHAT_MIN - PANEL_RESERVE) : LIST_MAX;
+  const effectiveListWidth = clampList(listWidth, listMax);
+  const effectiveListWidthWithPanel = clampList(listWidth, listMaxWithPanel);
   const [dragging, setDragging] = useState(false);
   const saveWidth = (w: number) => { setListWidth(w); try { storage.set(storageKeys.threadsWidth, String(w)); } catch { /* per-browser only */ } };
   const startDrag = (e: ReactPointerEvent) => {
     e.preventDefault();
-    const x0 = e.clientX, w0 = listWidth;
+    const x0 = e.clientX;
+    const panelOpen = !!frame.current && window.matchMedia("(min-width: 1024px)").matches && frame.current.hasAttribute("data-side-panel-open");
+    const max = panelOpen ? listMaxWithPanel : listMax;
+    const pref0 = listWidth;
+    const w0 = clampList(pref0, max);
     let w = w0;
     setDragging(true);
-    const move = (ev: PointerEvent) => { w = clampList(w0 + ev.clientX - x0); setListWidth(w); };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); document.body.style.cursor = ""; setDragging(false); saveWidth(w); };
+    const move = (ev: PointerEvent) => {
+      const next = clampList(w0 + ev.clientX - x0, max);
+      if (next !== w) { w = next; setListWidth(w); }
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.style.cursor = "";
+      setDragging(false);
+      if (w !== w0) saveWidth(w);
+      else if (pref0 !== w0) setListWidth(pref0);
+    };
     document.body.style.cursor = "col-resize";
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -206,12 +251,14 @@ export function Threads() {
 
     return { active, archived };
   }, [threads.data, archivedThreads.data, projects.data, repos.data, query, project, drafts, threadId]);
+  const listShown = mobile ? mobileOpen : !listFolded;
+  const drawerOpen = mobile && (mobileOpen || swipeProgress !== null);
   const renderItem = (item: ThreadRollup, measure?: (el: HTMLElement | null) => void, index?: number) => {
     const t = item.thread;
     return (
       <li key={t.id} ref={measure} data-index={index}>
         <ThreadRow t={t} state={item.state} hasChildren={item.hasActiveChildren} project={projectOf(t.project_id)}
-          refs={refsOf(t.id, t.task_id)} env={envOf(t.node_id)} listVisible={!folded}
+          refs={refsOf(t.id, t.task_id)} env={envOf(t.node_id)} listVisible={listShown}
           hasDraft={t.id !== threadId && drafts.has(t.id) && !t.archived_at} />
       </li>
     );
@@ -221,24 +268,23 @@ export function Threads() {
   return (
     // The open drawer and side panel are marked on this container (not read
     // with :has(), which re-styles the whole view on every keystroke).
-    <div {...swipe} data-drawer-open={mobileOpen || swipeProgress !== null ? "" : undefined}
+    <div ref={frame} {...swipe} data-drawer-open={drawerOpen ? "" : undefined}
       className="group/threads keyboard-follow relative flex h-[calc(100dvh_-_4rem_-_1px_-_var(--tabbar))] min-h-0 overflow-hidden sm:h-[calc(100dvh-3rem-2px)] sm:overflow-visible"
-      style={{ "--list-w": `${listWidth}px`, "--mobile-x": mobileTranslate } as CSSProperties}>
-      {/* An open drawer shows only its own button: the side panel hides this one. */}
-      <div className="absolute left-0 top-0 z-40 bg-slate-50 pr-1 dark:bg-canvas sm:-left-4 sm:-top-2 sm:z-30 sm:pl-2 max-lg:group-data-[side-panel-open]/threads:hidden">
-        <button type="button" onClick={() => { if (window.innerWidth < 640) setMobileOpen((v) => !v); else foldList(!folded); }}
-          aria-label={folded ? "Mostrar lista de hilos" : "Ocultar lista de hilos"} title={folded ? "Mostrar lista de hilos" : "Ocultar lista de hilos"}
+      style={{ "--list-w": `${effectiveListWidth}px`, "--list-w-panel": `${effectiveListWidthWithPanel}px`, "--mobile-x": mobileTranslate } as CSSProperties}>
+      <div className="absolute left-0 top-0 z-40 bg-slate-50 pr-1 dark:bg-canvas sm:-left-4 sm:-top-2 sm:z-30 sm:pl-2">
+        <button type="button" onClick={toggleList}
+          aria-label={listShown ? "Ocultar lista de hilos" : "Mostrar lista de hilos"} title={listShown ? "Ocultar lista de hilos" : "Mostrar lista de hilos"}
           className="grid size-8 place-items-center rounded-md text-slate-600 transition-[background-color,transform] duration-150 hover:bg-slate-100 active:scale-95 dark:text-text-secondary dark:hover:bg-raised">
           <SidebarSimple weight="regular" className="size-4" aria-hidden="true" />
         </button>
       </div>
-      <aside inert={!mobileOpen && (folded || window.innerWidth < 640) ? true : undefined} data-drawer-open={mobileOpen || swipeProgress !== null ? "" : undefined}
-        onClick={(e) => { if (window.innerWidth < 640 && (e.target as HTMLElement).closest("a")) setMobileOpen(false); }}
-        className={`flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-slate-200 dark:border-border max-sm:absolute max-sm:inset-0 max-sm:z-30 max-sm:bg-slate-50 max-sm:dark:bg-canvas max-sm:translate-x-[var(--mobile-x)] ${swipeProgress !== null ? "max-sm:!transition-none" : "max-sm:transition-transform max-sm:duration-[260ms] max-sm:ease-[cubic-bezier(0.22,1,0.36,1)]"} sm:relative ${dragging ? "sm:!transition-none" : ""} sm:-mt-2.5 sm:border-r sm:-ml-4 sm:items-end sm:transition-[width,border-color] sm:duration-[260ms] sm:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${folded ? "sm:w-0 sm:!border-r-0" : "sm:w-[var(--list-w)]"}`}>
+      <aside inert={!listShown ? true : undefined} data-drawer-open={drawerOpen ? "" : undefined}
+        onClick={(e) => { if (mobile && (e.target as HTMLElement).closest("a")) setMobileOpen(false); }}
+        className={`flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-slate-200 dark:border-border max-sm:absolute max-sm:inset-0 max-sm:z-30 max-sm:bg-slate-50 max-sm:dark:bg-canvas max-sm:translate-x-[var(--mobile-x)] ${swipeProgress !== null ? "max-sm:!transition-none" : "max-sm:transition-transform max-sm:duration-[260ms] max-sm:ease-[cubic-bezier(0.22,1,0.36,1)]"} sm:relative ${dragging ? "sm:!transition-none" : ""} sm:-mt-2.5 sm:border-r sm:-ml-4 sm:items-end sm:transition-[width,border-color] sm:duration-[260ms] sm:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${folded ? "sm:w-0 sm:!border-r-0" : "sm:w-[var(--list-w)] lg:group-data-[side-panel-open]/threads:w-[var(--list-w-panel)]"}`}>
         {!folded && <div role="separator" aria-orientation="vertical" aria-label="Redimensionar lista de hilos" onPointerDown={startDrag} onDoubleClick={() => saveWidth(LIST_W)}
           className="absolute inset-y-0 right-0 z-10 hidden w-1.5 translate-x-1/2 cursor-col-resize hover:bg-accent/40 sm:block" />}
         {/* The content keeps its width while the list slides open or closed. */}
-        <div className="flex min-h-0 w-full flex-1 flex-col sm:w-[var(--list-w)] sm:shrink-0">
+        <div className="flex min-h-0 w-full flex-1 flex-col sm:w-[var(--list-w)] sm:shrink-0 lg:group-data-[side-panel-open]/threads:w-[var(--list-w-panel)]">
         <div className="flex items-center gap-1.5 px-2 pb-2 pl-10 sm:pl-11">
           <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
             <MagnifyingGlass weight="regular" className="size-4 shrink-0 text-slate-400" />
@@ -251,7 +297,7 @@ export function Threads() {
             className="grid size-8 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-text-secondary dark:hover:bg-raised"><Plus weight="regular" className="size-4" /></Link>
         </div>
         <KeptWorktrees />
-        <div ref={listScroller} className="min-h-0 flex-1 no-scrollbar overflow-y-auto overscroll-contain p-1 [overflow-anchor:none]">
+        <div ref={setListScroller} className="min-h-0 flex-1 no-scrollbar overflow-y-auto overscroll-contain p-1 [overflow-anchor:none]">
           <ErrorText error={threads.error} />
           {threads.isPending && !threads.data && <p role="status" className="p-3 text-sm text-slate-500 dark:text-muted">Cargando hilos…</p>}
           {showNewThreadDraft && newThreadDraft && (
@@ -259,7 +305,7 @@ export function Threads() {
               <NewThreadDraftRow draft={newThreadDraft} project={projectOf(newThreadDraft.project || null)} env={envOf(newThreadDraft.node === "local" ? (local ?? "") : newThreadDraft.node)} />
             </ul>
           )}
-          {sections.active.length > 0 && (
+          {sections.active.length > 0 && listScroller && (
             <VirtualThreads items={sections.active} scroller={listScroller} row={(item, measure, index) => renderItem(item, measure, index)} />
           )}
           {threads.isSuccess && !hasAnyActive && <p className="p-3 text-sm text-slate-500 dark:text-muted">No hay hilos activos.</p>}
@@ -312,14 +358,14 @@ function ThreadSection({ title, open, onOpenChange, list = true, onContextMenu, 
 // or layout pass of the page proportionally slower.
 function VirtualThreads({ items, scroller, row }: {
   items: ThreadRollup[];
-  scroller: RefObject<HTMLDivElement | null>;
+  scroller: HTMLDivElement;
   row: (item: ThreadRollup, measure: (el: HTMLElement | null) => void, index: number) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // Where the list starts inside the scroller, after the sections above it.
   const [margin, setMargin] = useState(0);
   useLayoutEffect(() => {
-    const s = scroller.current, b = box.current;
+    const s = scroller, b = box.current;
     if (!s || !b) return;
     const update = () => {
       const next = Math.round(b.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop);
@@ -333,11 +379,22 @@ function VirtualThreads({ items, scroller, row }: {
     }
     return () => observer.disconnect();
   }, [scroller]);
+  const [initialRect] = useState(() => ({ width: scroller.clientWidth, height: scroller.clientHeight }));
   const virt = useVirtualizer({
-    count: items.length, getScrollElement: () => scroller.current, estimateSize: () => 68, overscan: 10,
-    scrollMargin: margin, getItemKey: (i) => items[i]?.thread.id ?? i,
+    count: items.length, getScrollElement: () => scroller, estimateSize: () => 68, overscan: 10,
+    initialRect, scrollMargin: margin, getItemKey: (i) => items[i]?.thread.id ?? i,
   });
   const rows = virt.getVirtualItems();
+  // After starting from zero height (or a hidden list), the virtualizer can
+  // stay empty until it is measured again; retry once per visible stretch.
+  const recovered = useRef(false);
+  useEffect(() => {
+    if (rows.length > 0) { recovered.current = false; return; }
+    if (!items.length || scroller.clientHeight <= 0) { recovered.current = false; return; }
+    if (recovered.current) return;
+    const id = requestAnimationFrame(() => { recovered.current = true; virt.measure(); });
+    return () => cancelAnimationFrame(id);
+  });
   return (
     <div ref={box} className="relative" style={{ height: virt.getTotalSize() }}>
       <ul className="absolute inset-x-0 top-0 [&>li]:pb-0.5" style={{ transform: `translateY(${(rows[0]?.start ?? margin) - margin}px)` }}>

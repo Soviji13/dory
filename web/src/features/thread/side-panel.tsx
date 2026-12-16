@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useShortcuts } from "../../components/shortcuts";
 import { formatChord } from "../composer/dictation-shortcut";
 import { ContextMenu } from "../../components/context-menu";
@@ -100,7 +100,7 @@ export function SidePanel({ panel, threadId, render, available, onRename, onClos
   const [opened, setOpened] = useState(panel.open);
   useEffect(() => { if (panel.open || progress !== null) setOpened(true); }, [panel.open, progress]);
   const shown = panel.open || progress !== null;
-  // The threads view hides its list toggle under an open panel by reading this
+  // The threads view caps its list width under an open panel by reading this
   // mark on its container instead of a :has() selector.
   useEffect(() => {
     const group = aside.current?.closest(".group\\/threads");
@@ -109,13 +109,35 @@ export function SidePanel({ panel, threadId, render, available, onRename, onClos
     return () => group.removeAttribute("data-side-panel-open");
   }, [shown]);
   const mobileX = progress !== null ? `${(1 - progress) * 100}%` : panel.open ? "0%" : "100%";
-  const [width, setWidth] = useState(() => { try { return Number(storage.get(storageKeys.panelWidth)) || 560; } catch { return 560; } });
-  // Dragging updates the width on every pixel, but the stored one waits until the
-  // drag settles, so a single drag does not write hundreds of times.
+  const [preferredWidth, setPreferredWidth] = useState(() => { try { return Number(storage.get(storageKeys.panelWidth)) || 560; } catch { return 560; } });
+  // Observe the flex parent, not the panel itself, so resizing the panel does
+  // not feed back into its own limit.
+  const [parentWidth, setParentWidth] = useState(0);
+  useLayoutEffect(() => {
+    const parent = aside.current?.parentElement;
+    if (!parent) return;
+    const update = () => setParentWidth(parent.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
+  const panelMin = 320;
+  const panelMax = parentWidth > 0 ? Math.max(panelMin, parentWidth - 320) : null;
+  const width = panelMax !== null
+    ? Math.min(Math.max(preferredWidth, panelMin), panelMax)
+    : Math.max(preferredWidth, panelMin);
+  const resizePanel = (next: number) => {
+    if (next === width && preferredWidth > width) return;
+    setPreferredWidth(next);
+  };
+  // Dragging updates the preferred width on every pixel, but the stored one
+  // waits until the drag settles, so a single drag does not write hundreds of
+  // times; clips from the window size or zoom are never stored.
   useEffect(() => {
-    const t = window.setTimeout(() => { try { storage.set(storageKeys.panelWidth, String(width)); } catch { /* per-viewer only */ } }, 250);
+    const t = window.setTimeout(() => { try { storage.set(storageKeys.panelWidth, String(preferredWidth)); } catch { /* per-viewer only */ } }, 250);
     return () => window.clearTimeout(t);
-  }, [width]);
+  }, [preferredWidth]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   // Every kind is listed; the ones this thread cannot open (no changes, no task) show dimmed.
   const kinds = Object.keys(TAB_KINDS) as TabKind[];
@@ -144,7 +166,7 @@ export function SidePanel({ panel, threadId, render, available, onRename, onClos
       className={`flex min-h-0 overflow-hidden max-lg:absolute max-lg:inset-0 max-lg:z-[25] max-lg:bg-slate-50 max-lg:dark:bg-canvas max-lg:translate-x-[var(--mobile-x)] ${progress !== null ? "max-lg:!transition-none" : "max-lg:transition-transform max-lg:duration-[260ms] max-lg:ease-[cubic-bezier(0.22,1,0.36,1)]"} lg:-mt-2 lg:shrink-0 lg:transition-[width] lg:duration-[260ms] lg:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${panel.open ? "lg:w-[var(--panel-w)]" : "lg:w-0"}`}
       style={{ "--panel-w": `${width}px`, "--mobile-x": mobileX } as CSSProperties}>
       <div className="ml-auto flex min-h-0 w-full shrink-0 [contain:layout_paint] lg:w-[var(--panel-w)]">
-      <div className="hidden lg:contents"><ResizeHandle panel={aside} width={width} onResize={setWidth} /></div>
+      <div className="hidden lg:contents"><ResizeHandle panel={aside} width={width} onResize={resizePanel} min={panelMin} rest={320} max={panelMax ?? undefined} /></div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l border-slate-200 dark:border-border">
       <div role="tablist" className={`flex h-10 shrink-0 items-center gap-1 border-b border-slate-200 px-2 pb-2 dark:border-border ${hasWindowClose ? "pr-28" : "pr-10"}`}>
         {/* Many tabs scroll sideways instead of squeezing each other or pushing + out. */}
