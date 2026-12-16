@@ -35,8 +35,34 @@ function androidImage(capture: () => void): Promise<string> {
   });
 }
 
+let unavailableNotice: HTMLDialogElement | null = null;
+
+function explainUnavailable() {
+  unavailableNotice?.remove();
+  const dialog = document.createElement("dialog");
+  dialog.className = "m-auto max-w-sm rounded-xl bg-white p-5 text-slate-900 shadow-xl";
+  dialog.textContent = !window.isSecureContext
+    ? "El agente ha solicitado una captura de Dory, pero el navegador solo la permite en una conexión segura. Abre Dory con HTTPS o desde localhost, o usa la app de escritorio."
+    : "El agente ha solicitado una captura de Dory, pero este navegador no admite Capture Handle, necesario para comprobar que solo se comparte esta pestaña. Safari y Firefox no lo incluyen. Usa Chrome o Edge en un ordenador, o la app de escritorio.";
+  const button = document.createElement("button");
+  button.className = "mt-4 mr-3 rounded-lg bg-slate-100 px-3 py-2 text-sm";
+  button.textContent = "Entendido";
+  button.onclick = () => dialog.close();
+  dialog.onclose = () => {
+    dialog.remove();
+    if (unavailableNotice === dialog) unavailableNotice = null;
+  };
+  dialog.append(button);
+  document.body.append(dialog);
+  dialog.showModal();
+  unavailableNotice = dialog;
+}
+
 async function shareTab(): Promise<Blob | null> {
-  if (!devices?.getDisplayMedia || !devices.setCaptureHandleConfig) return null;
+  if (!devices?.getDisplayMedia || !devices.setCaptureHandleConfig) {
+    explainUnavailable();
+    return null;
+  }
   const deadline = Date.now() + 40000;
   const stream = await new Promise<MediaStream | null>((resolve) => {
     const dialog = document.createElement("dialog");

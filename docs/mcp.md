@@ -187,7 +187,7 @@ Con el ajuste **Los agentes pueden usar dispositivos** activado en el nodo ([Dis
 
 Al pedir un diagnóstico, `dory_diagnostics` devuelve versión y sistema del nodo, hilos activos y sus agentes, modelos, colas, puertos del hilo y los últimos 20 fallos registrados por el nodo. Al enviar el mensaje, la ventana aporta hasta diez errores de JavaScript o promesas rechazadas desde la última carga, con hora y posición del código cuando están disponibles. El informe excluye mensajes, trazas, argumentos de procesos y direcciones web.
 
-Si pides una captura, `dory_screenshot` devuelve al agente un PNG de la ventana real que envió el turno. Puede incluir cualquier información visible. Android 8 o posterior y Dory Desktop usan captura nativa. En la web, elige la misma pestaña cuando el navegador lo pida. Hace falta un contexto seguro y soporte de Capture Handle. La petición caduca en 45 segundos y no pasa a otra ventana al cerrar o recargar la original. La asociación con la ventana solo se conserva en memoria.
+Si pides una captura, `dory_screenshot` devuelve al agente un PNG de la ventana real que envió el turno. Puede incluir cualquier información visible. Android 8 o posterior y Dory Desktop usan captura nativa. En la web, elige la misma pestaña cuando el navegador lo pida. Abre Dory mediante HTTPS o desde `localhost` en un navegador de escritorio con Capture Handle, como Chrome o Edge. Safari y Firefox no incluyen esta función. La petición caduca en 45 segundos y no pasa a otra ventana al cerrar o recargar la original. La asociación con la ventana solo se conserva en memoria.
 
 ## Navegador del hilo
 

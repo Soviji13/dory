@@ -33,7 +33,7 @@ func findChromium() (string, error) {
 			return p, nil
 		}
 	}
-	for _, p := range windowsChromium() {
+	for _, p := range append(windowsChromium(), macChromium()...) {
 		if info, err := os.Stat(p); err == nil && !info.IsDir() {
 			return p, nil
 		}
@@ -54,6 +54,30 @@ func windowsChromium() []string {
 		}
 		for _, rel := range []string{`Google\Chrome\Application\chrome.exe`, `Chromium\Application\chrome.exe`,
 			`Microsoft\Edge\Application\msedge.exe`, `BraveSoftware\Brave-Browser\Application\brave.exe`} {
+			out = append(out, filepath.Join(root, rel))
+		}
+	}
+	return out
+}
+
+// macChromium lists where the macOS installers of Chrome, Chromium, Edge and
+// Brave put the browser, as none of them adds it to PATH.
+func macChromium() []string {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	roots := []string{"/Applications"}
+	if home, err := os.UserHomeDir(); err == nil {
+		roots = append(roots, filepath.Join(home, "Applications"))
+	}
+	var out []string
+	for _, root := range roots {
+		for _, rel := range []string{
+			"Google Chrome.app/Contents/MacOS/Google Chrome",
+			"Chromium.app/Contents/MacOS/Chromium",
+			"Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+			"Brave Browser.app/Contents/MacOS/Brave Browser",
+		} {
 			out = append(out, filepath.Join(root, rel))
 		}
 	}
