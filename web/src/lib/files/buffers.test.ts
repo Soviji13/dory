@@ -128,6 +128,80 @@ describe("files/buffers", () => {
     assert.equal(fileBuffers.get(key).split, null);
   });
 
+  it("stays dirty after undoing to base when the disk moved meanwhile", () => {
+    const key = "thread:dirty-vs-disk";
+    fileBuffers.reset(key);
+    fileBuffers.open(key, "a.ts");
+    fileBuffers.loaded(key, "a.ts", { content: "one", version: "v1", size: 3 });
+
+    fileBuffers.edit(key, "a.ts", "two");
+    assert.equal(fileBuffers.get(key).files["a.ts"].dirty, true);
+
+    // Another process saves "three" while the buffer holds "two".
+    fileBuffers.diskProbed(key, "a.ts", { content: "three", version: "v2" });
+    assert.equal(fileBuffers.get(key).files["a.ts"].text, "two");
+    assert.equal(fileBuffers.get(key).files["a.ts"].disk?.version, "v2");
+
+    // Undoing all the way back to the loaded base ("one") is NOT clean:
+    // the disk now holds "three", so the buffer still differs from disk.
+    fileBuffers.edit(key, "a.ts", "one");
+    assert.equal(fileBuffers.get(key).files["a.ts"].dirty, true);
+
+    // Editing to exactly what is on disk IS clean.
+    fileBuffers.edit(key, "a.ts", "three");
+    assert.equal(fileBuffers.get(key).files["a.ts"].dirty, false);
+  });
+
+  it("syncs a clean buffer when the disk content arrives", () => {
+    const key = "thread:clean-sync";
+    fileBuffers.reset(key);
+    fileBuffers.open(key, "a.ts");
+    fileBuffers.loaded(key, "a.ts", { content: "one", version: "v1", size: 3 });
+    assert.equal(fileBuffers.hasDirty(key), false);
+
+    fileBuffers.loaded(key, "a.ts", { content: "changed elsewhere", version: "v2", size: 17 }, true);
+    const f = fileBuffers.get(key).files["a.ts"];
+    assert.equal(f.text, "changed elsewhere");
+    assert.equal(f.base, "changed elsewhere");
+    assert.equal(f.diskText, "changed elsewhere");
+    assert.equal(f.dirty, false);
+  });
+
+  it("reopens clean after closing a dirty tab", () => {
+    const key = "thread:reopen-clean";
+    fileBuffers.reset(key);
+    fileBuffers.open(key, "a.ts");
+    fileBuffers.loaded(key, "a.ts", { content: "hello", version: "v1", size: 5 });
+    fileBuffers.edit(key, "a.ts", "hello world");
+    assert.equal(fileBuffers.hasDirty(key), true);
+
+    fileBuffers.close(key, "a.ts");
+    fileBuffers.open(key, "a.ts");
+    fileBuffers.loaded(key, "a.ts", { content: "hello", version: "v1", size: 5 });
+
+    const f = fileBuffers.get(key).files["a.ts"];
+    assert.equal(f.text, "hello");
+    assert.equal(f.diskText, "hello");
+    assert.equal(f.dirty, false);
+    assert.equal(fileBuffers.hasDirty(key), false);
+  });
+
+  it("keepMine re-bases onto the probed disk content", () => {
+    const key = "thread:keep-mine";
+    fileBuffers.reset(key);
+    fileBuffers.open(key, "a.ts");
+    fileBuffers.loaded(key, "a.ts", { content: "one", version: "v1", size: 3 });
+    fileBuffers.edit(key, "a.ts", "mine");
+    fileBuffers.diskProbed(key, "a.ts", { content: "theirs", version: "v2" });
+
+    fileBuffers.keepMine(key, "a.ts", "v2");
+    const f = fileBuffers.get(key).files["a.ts"];
+    assert.equal(f.base, "theirs");
+    assert.equal(f.version, "v2");
+    assert.equal(f.disk, undefined);
+    assert.equal(f.dirty, true);
+  });
+
   it("restores a split tab from storage only when it is still open", () => {
     const key = "thread:restore-split";
     savedValues.set(

@@ -6,7 +6,13 @@ export type FileViewMode = "editor" | "diff";
 export type OpenFile = {
   path: string;
   version: string;
+  // Content as loaded / last saved: merge ancestor, NOT the dirty baseline.
   base: string;
+  // Last known on-disk content (updated on load, save and external-change
+  // probes). dirty is always text !== diskText, so undoing back to base
+  // after the disk moved does NOT look clean, and a clean buffer whose file
+  // changes on disk can be reloaded safely.
+  diskText: string;
   text: string;
   dirty: boolean;
   preview?: boolean;
@@ -82,6 +88,7 @@ function getState(key: string): ThreadBuffersState {
         path: p,
         version: "",
         base: "",
+        diskText: "",
         text: "",
         dirty: false,
         loading: true,
@@ -169,6 +176,7 @@ export const fileBuffers = {
           path,
           version: "",
           base: "",
+          diskText: "",
           text: "",
           dirty: false,
           preview: opts?.preview ?? false,
@@ -277,7 +285,16 @@ export const fileBuffers = {
         if (data.version !== f.version) {
           return {
             ...prev,
-            files: { ...prev.files, [path]: { ...f, disk: { version: data.version } } },
+            files: {
+              ...prev.files,
+              [path]: {
+                ...f,
+                version: data.version,
+                diskText: data.content,
+                dirty: f.text !== data.content,
+                disk: { version: data.version },
+              },
+            },
           };
         }
         return prev;
@@ -290,6 +307,7 @@ export const fileBuffers = {
             ...f,
             version: data.version,
             base: data.content,
+            diskText: data.content,
             text: data.content,
             dirty: false,
             loading: false,
@@ -320,7 +338,7 @@ export const fileBuffers = {
     update(key, (prev) => {
       const f = prev.files[path];
       if (!f) return prev;
-      const dirty = text !== f.base;
+      const dirty = text !== f.diskText;
       return {
         ...prev,
         files: {
@@ -344,6 +362,7 @@ export const fileBuffers = {
             ...f,
             version,
             base: content,
+            diskText: content,
             dirty: f.text !== content,
             disk: undefined,
           },
@@ -377,6 +396,30 @@ export const fileBuffers = {
     });
   },
 
+  // Records freshly read on-disk content without touching the buffer text:
+  // dirty is recomputed against the disk, and the conflict flag is set only
+  // when the disk content diverged from what was loaded/last saved (base).
+  diskProbed(key: string, path: string, data: { content: string; version: string }) {
+    update(key, (prev) => {
+      const f = prev.files[path];
+      if (!f) return prev;
+      const diverged = data.content !== f.base;
+      return {
+        ...prev,
+        files: {
+          ...prev.files,
+          [path]: {
+            ...f,
+            diskText: data.content,
+            version: data.version,
+            dirty: f.text !== data.content,
+            disk: diverged ? { version: data.version } : f.disk?.removed ? f.disk : undefined,
+          },
+        },
+      };
+    });
+  },
+
   diskRemoved(key: string, path: string) {
     update(key, (prev) => {
       const f = prev.files[path];
@@ -395,11 +438,13 @@ export const fileBuffers = {
     update(key, (prev) => {
       const f = prev.files[path];
       if (!f) return prev;
+      // The disk content becomes the new base, so the next save overwrites
+      // it with the buffer instead of conflicting again.
       return {
         ...prev,
         files: {
           ...prev.files,
-          [path]: { ...f, version: diskVersion, disk: undefined, dirty: true },
+          [path]: { ...f, version: diskVersion, base: f.diskText, disk: undefined, dirty: f.text !== f.diskText },
         },
       };
     });
