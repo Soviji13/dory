@@ -4,22 +4,23 @@ import { api, type ThreadView } from "../../api/client";
 import { qk } from "../../api/queries/keys";
 import { useAnswerQuestion } from "../../api/queries/threads";
 import { askAnswerText, draftFromAnswer } from "../chat/ask";
-import { currentGroup, isBlocking, pendingGroups, questionsKey, stepAnswer, type QuestionGroup } from "../chat/question-stack";
+import { currentGroup, opensFolded, pendingGroups, questionsKey, stepAnswer, type QuestionGroup } from "../chat/question-stack";
 import { revokePreview, type DraftFile } from "./composer-files";
 import type { Tokens } from "./composer-tokens";
 
-// The stack of pending questions on top of the composer. The text box has one
-// target at a time: the message to the agent or the free answer of a question.
+// The stack of pending questions on top of the composer. The text box
+// always writes the message to the agent, whatever the kind of question, until
+// the user asks to write the answer of the one on screen.
 // Each target keeps its own text and files, swapped when the target changes.
 
 export type Box = { text: string; tokens: Tokens; files: DraftFile[] };
 type Progress = { step: number; picked: string[][] };
 type Stack = {
   current: string;
-  folded: boolean;
+  folded: string[] | null;
   progress: Map<string, Progress>;
-  // writing is the target the user chose for a group; without it, the default.
-  writing: Map<string, boolean>;
+  // writing holds the questions whose answer the user chose to write.
+  writing: Set<string>;
   boxes: Map<string, Box>;
 };
 
@@ -31,17 +32,15 @@ const boxKey = (group: string, step: number) => `${group}:${step}`;
 const stacks = new Map<string, Stack>();
 function stackOf(thread: string): Stack {
   let s = stacks.get(thread);
-  if (!s) stacks.set(thread, s = { current: "", folded: false, progress: new Map(), writing: new Map(), boxes: new Map() });
+  if (!s) stacks.set(thread, s = { current: "", folded: null, progress: new Map(), writing: new Set(), boxes: new Map() });
   return s;
 }
 
 export type QuestionStack = ReturnType<typeof useQuestionStack>;
 
-export function useQuestionStack(t: ThreadView, { box, load, hold, locked, hidden, onAnswered }: {
+export function useQuestionStack(t: ThreadView, { box, load, locked, hidden, onAnswered }: {
   box: Box;
   load: (box: Box) => void;
-  // hold says the message has more than the box shows (quotes, a dictation).
-  hold: boolean;
   // locked keeps the target: files still uploading or a dictation.
   locked: boolean;
   hidden: boolean;
@@ -57,7 +56,7 @@ export function useQuestionStack(t: ThreadView, { box, load, hold, locked, hidde
 
   const groups = pendingGroups(t.requests, t.messages, answered.current);
   const group = hidden ? undefined : currentGroup(groups, s.current, s.folded);
-  const folded = s.folded && group?.kind === "async";
+  const folded = !!s.folded && !opensFolded(groups, s.folded);
   // A failed answer starts from what was sent, so it can be retried as it was.
   const progressOf = (g: QuestionGroup): Progress => s.progress.get(g.id) ?? { step: 0, picked: g.questions.map((q) => draftFromAnswer(q).picked) };
   const progress = group ? progressOf(group) : { step: 0, picked: [] };
@@ -65,11 +64,7 @@ export function useQuestionStack(t: ThreadView, { box, load, hold, locked, hidde
   const q = group?.questions[step];
   const picked = progress.picked[step] ?? [];
 
-  const messageEmpty = !box.text.trim() && !box.files.length && !hold;
-  // A question that stops the agent takes the box unless a message is being
-  // written; one that does not leaves the box to the messages.
-  const answering = !!group && !folded && (group.kind === "message"
-    || (s.writing.get(group.id) ?? (group.kind === "request" && (shown.current !== MESSAGE || messageEmpty))));
+  const answering = !!group && !folded && s.writing.has(boxKey(group.id, step));
   const target = group && answering ? boxKey(group.id, step) : MESSAGE;
 
   const boxAt = (g: QuestionGroup, i: number): Box => {
@@ -85,8 +80,7 @@ export function useQuestionStack(t: ThreadView, { box, load, hold, locked, hidde
   useLayoutEffect(() => {
     if (group) {
       s.current = group.id;
-      if (isBlocking(group)) s.folded = false;
-      if (group.kind === "request" && !answering && !s.writing.has(group.id)) s.writing.set(group.id, false);
+      if (!folded) s.folded = null;
     }
     if (shown.current !== target) {
       const next = group && answering ? boxAt(group, step) : s.boxes.get(MESSAGE) ?? emptyBox;
@@ -100,7 +94,8 @@ export function useQuestionStack(t: ThreadView, { box, load, hold, locked, hidde
       kept.files.forEach((f) => revokePreview(f.preview));
       s.boxes.delete(key);
     }
-    for (const kept of [s.progress, s.writing]) for (const id of kept.keys()) if (!pending.has(id)) kept.delete(id);
+    for (const id of s.progress.keys()) if (!pending.has(id)) s.progress.delete(id);
+    for (const key of s.writing) if (!pending.has(key.slice(0, key.lastIndexOf(":")))) s.writing.delete(key);
   });
   useLayoutEffect(() => () => { s.boxes.set(shown.current, boxRef.current); }, [s]);
 
@@ -144,19 +139,28 @@ export function useQuestionStack(t: ThreadView, { box, load, hold, locked, hidde
     error: reply.error,
     back: () => go(step - 1),
     forward: () => go(step + 1),
-    select: (id: string) => { s.current = id; s.folded = false; reply.reset(); redraw(); },
-    fold: (on: boolean) => { s.folded = on; redraw(); },
-    write: (on: boolean) => { if (group) s.writing.set(group.id, on); redraw(); },
+    select: (id: string) => { s.current = id; s.folded = null; reply.reset(); redraw(); },
+    fold: (on: boolean) => { s.folded = on ? groups.map((g) => g.id) : null; redraw(); },
+    write: (on: boolean) => {
+      if (group && on) s.writing.add(boxKey(group.id, step));
+      else if (group) s.writing.delete(boxKey(group.id, step));
+      redraw();
+    },
+    written: current?.text.trim() ?? "",
     choose: (label: string) => {
       if (!group || !q || !current) return;
-      if (!q.multi_select) advance([label], { ...current, text: "", tokens: {} });
+      if (!q.multi_select) {
+        advance([label], { ...current, text: "", tokens: {} });
+        s.writing.delete(boxKey(group.id, step));
+      }
       else save(group, { step, picked: progress.picked.map((p, i) => (i !== step ? p : p.includes(label) ? p.filter((x) => x !== label) : [...p, label])) });
     },
-    skip: () => advance([], emptyBox),
+    skip: () => { advance([], emptyBox); if (group) s.writing.delete(boxKey(group.id, step)); },
     confirm: () => { if (current) advance(picked, current); },
     // submit answers with what the box holds; draft may come from a dictation.
     submit: (draft: string) => {
       if (!q || !current || current.files.some((f) => !f.done && !f.error)) return;
+      if (!stepAnswer(q, picked, draft, current.files.some((f) => f.done)).length) return;
       advance(draft.trim() && !q.multi_select ? [] : picked, { ...current, text: draft });
     },
     cancel: () => { if (group && !reply.isPending) send(group, group.questions.map(() => []), group.questions.map(() => [])); },
@@ -164,7 +168,5 @@ export function useQuestionStack(t: ThreadView, { box, load, hold, locked, hidde
     showsMessage: () => shown.current === MESSAGE,
     message: () => (shown.current === MESSAGE ? boxRef.current : s.boxes.get(MESSAGE) ?? emptyBox),
     setMessage: (next: Box) => setBox(MESSAGE, next),
-    // messageSent gives the box back to the question that stops the agent.
-    messageSent: () => { for (const g of groups) if (g.kind === "request") s.writing.delete(g.id); redraw(); },
   };
 }

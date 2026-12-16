@@ -33,14 +33,14 @@ export function pendingGroups(requests: PendingRequest[] | null | undefined, mes
 }
 
 // currentGroup keeps the group on screen while it is pending, so a new one
-// never takes its place. Only a folded stack opens by itself, for a question
-// that stops the agent.
-export function currentGroup(groups: QuestionGroup[], id: string, folded: boolean): QuestionGroup | undefined {
-  const blocking = groups.find(isBlocking);
-  const current = groups.find((g) => g.id === id);
-  if (current && !(folded && blocking)) return current;
-  return blocking ?? groups[0];
+// never takes its place. folded holds the groups there were when the user folded
+// the stack: it only opens by itself for a later one that stops the agent.
+export function currentGroup(groups: QuestionGroup[], id: string, folded: readonly string[] | null): QuestionGroup | undefined {
+  const opens = folded && opensFolded(groups, folded);
+  return opens || groups.find((g) => g.id === id) || groups.find(isBlocking) || groups[0];
 }
+
+export const opensFolded = (groups: QuestionGroup[], folded: readonly string[]) => groups.find((g) => isBlocking(g) && !folded.includes(g.id));
 
 // stepAnswer joins what the user chose, wrote and attached for one question.
 export function stepAnswer(q: Question, picked: string[], text: string, hasFiles: boolean): string[] {

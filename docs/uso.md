@@ -27,11 +27,13 @@ Cuando termine el turno, abre el selector de modelos del hilo y elige un modelo 
 
 ## Responder a las preguntas del agente
 
-Las preguntas pendientes se reúnen en un panel encima del cuadro de mensajes. Si hay varias, cada una tiene su pestaña; un punto ámbar marca las que detienen al agente. Responder a una no afecta a las demás, y cada una conserva su texto y sus archivos mientras cambias de pestaña o de hilo. Una pregunta nueva se añade sin sustituir a la que estás viendo.
+Las preguntas pendientes se reúnen en un panel encima del cuadro de mensajes, con una pestaña por cada una si hay varias. El icono de pausa marca las que bloquean al agente y el reloj las que no. Todas se contestan igual: elige una opción o pulsa **Otra respuesta** para escribirla en el cuadro.
 
-Ante una pregunta que detiene al agente, el cuadro escribe la respuesta. Si ya tenías un mensaje a medias, se mantiene como mensaje y puedes pulsar **Otra respuesta** para contestar.
+Mientras no pulses **Otra respuesta**, el cuadro escribe mensajes al agente, haya o no preguntas pendientes. Su botón indica si el mensaje se envía, se pone en cola o, al escribir una respuesta, si la confirma. Un mensaje no responde a ninguna pregunta.
 
-Las marcadas «Puedes responder después» no detienen al agente: elige una opción o pulsa **Otra respuesta** para escribirla, y usa el cuadro como siempre para los mensajes. **Ahora no** pliega el panel. Hay que contestar todas las preguntas de la misma pestaña antes de enviarlas. La tarjeta del historial indica si la respuesta está enviándose, en cola, entregada o sin confirmar. Si el proveedor no admite entrada durante el turno, la respuesta espera en la cola y se puede retirar. Detener el hilo cancela las respuestas en cola.
+Responder a una pregunta no afecta a las demás, y cada una conserva su texto y sus archivos mientras cambias de pestaña o de hilo. Una pregunta nueva no sustituye a la que estás viendo. La flecha pliega el panel, que se abre solo si llega otra pregunta que bloquea.
+
+Las que bloquean se pueden cancelar u omitir. En las demás hay que contestar todas las preguntas de la pestaña. Su tarjeta del historial indica si la respuesta está enviándose, en cola, entregada o sin confirmar. Si el proveedor no admite entrada durante el turno, la respuesta espera en la cola y se puede retirar. Detener el hilo cancela las respuestas en cola.
 
 ## Citar texto
 

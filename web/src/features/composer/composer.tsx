@@ -1,4 +1,4 @@
-import { ArrowUp,ClipboardText,Code,FileText,ListBullets,Quotes,Stop,X } from "@phosphor-icons/react";
+import { ArrowUp,Check,ClipboardText,Code,FileText,ListBullets,Quotes,Stop,X } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from "react";
 import { api,usable,type ThreadView } from "../../api/client";
@@ -256,7 +256,6 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
       dirtyRef.current = false;
       clearThreadDraft(t.id);
       onRemoveQuotes(quoteIds);
-      stackRef.current?.messageSent();
       onSent();
       qc.invalidateQueries({ queryKey: key });
     },
@@ -285,7 +284,6 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
   const load = useCallback((box: Box) => { setText(box.text); setTokens(box.tokens); replaceFiles(box.files); }, [replaceFiles]);
   const stack = useQuestionStack(t, {
     box: { text: draftText, tokens, files }, load,
-    hold: quotes.length > 0 || dictation.active,
     locked: uploading || dictation.active,
     hidden: !!secret,
     onAnswered: onSent,
@@ -373,7 +371,6 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
       sentDraft.current = { text, tokens };
       setText("");
       setTokens({});
-      stack.messageSent();
       send.mutate({ message, fileIds, quoteIds: quotes.map(({ id }) => id), steer });
     }
   };
@@ -389,7 +386,8 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
   const latestSubmit = useRef(submit);
   useLayoutEffect(() => { latestSubmit.current = submit; });
   if (!t.local) return null;
-  const busy = t.running;
+  // A turn waiting for the user is still a turn: what is sent meanwhile queues.
+  const busy = t.running || t.status === "waiting";
   const formProps = {
     "data-quote-ui": true, "data-dictation-panel": true,
     "data-unsaved-draft": !!text.trim() || files.length > 0 || quotes.length > 0 || dictation.active,
@@ -461,7 +459,7 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
           </div>}
           <textarea ref={area} data-dictation-disabled={send.isPending || undefined} rows={1} value={dictation.value} readOnly={dictation.active} onChange={(e) => setText(e.target.value)} onSelect={() => { if (!dictation.active) { snapSelection(); suggest.track(); } }} onClick={(e) => { if (!dictation.active && !suggest.editModel(e)) suggest.track(); }} aria-label="Mensaje"
             onScroll={(e) => { if (paint.current) paint.current.scrollTop = e.currentTarget.scrollTop; }}
-            placeholder={dictation.active ? "" : answering ? (stack.q?.options?.length ? "Escribe otra respuesta…" : "Escribe tu respuesta…") : t.status === "waiting" && !stack.group ? "Escribe tu respuesta…" : "Escribe al hilo…"}
+            placeholder={dictation.active ? "" : answering ? "Tu respuesta…" : "Escribe al hilo…"}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
               if (dictation.active) {
@@ -498,7 +496,7 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
           ) : (
             <button type="submit" disabled={answering ? stack.sending || uploading || (dictating && !dictation.active) || dictation.phase === "finishing" : !canSend} title={answering ? "Responder (Enter)" : busy ? "Encolar (Enter) · Mandar ya (Ctrl+Enter)" : "Enviar (Enter)"} aria-label={answering ? "Responder" : "Enviar"}
               className={mobile ? mobileSendButton : iconButton}>
-              {send.isPending || (answering && stack.sending) ? <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : busy && !answering ? <ListBullets weight="regular" className="block size-4" /> : <ArrowUp weight="regular" className="block size-4" />}
+              {send.isPending || (answering && stack.sending) ? <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : answering ? <Check weight="bold" className="block size-4" /> : busy ? <ListBullets weight="regular" className="block size-4" /> : <ArrowUp weight="regular" className="block size-4" />}
             </button>
           )}
         </>} below={errors}
@@ -528,7 +526,7 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
             </div>}
             <textarea ref={area} data-dictation-disabled={send.isPending || undefined} rows={1} value={dictation.value} readOnly={dictation.active} onChange={(e) => setText(e.target.value)} onSelect={() => { if (!dictation.active) { snapSelection(); suggest.track(); } }} onClick={(e) => { if (!dictation.active && !suggest.editModel(e)) suggest.track(); }} aria-label="Mensaje"
               onScroll={(e) => { if (paint.current) paint.current.scrollTop = e.currentTarget.scrollTop; }}
-              placeholder={dictation.active ? "" : answering ? (stack.q?.options?.length ? "Escribe otra respuesta…" : "Escribe tu respuesta…") : t.status === "waiting" && !stack.group ? "Escribe tu respuesta…" : "Escribe un mensaje…"}
+              placeholder={dictation.active ? "" : answering ? "Tu respuesta…" : "Escribe un mensaje…"}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return;
                 if (dictation.active) {
@@ -563,7 +561,7 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
             ) : (
               <button type="submit" disabled={answering ? stack.sending || uploading || (dictating && !dictation.active) || dictation.phase === "finishing" : !canSend} title={answering ? "Responder (Enter)" : busy ? "Encolar (Enter) · Mandar ya (Ctrl+Enter)" : "Enviar (Enter)"} aria-label={answering ? "Responder" : "Enviar"}
                 className={mobileSendButton}>
-                {send.isPending || (answering && stack.sending) ? <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : busy && !answering ? <ListBullets weight="regular" className="block size-4" /> : <ArrowUp weight="bold" className="block size-4" />}
+                {send.isPending || (answering && stack.sending) ? <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : answering ? <Check weight="bold" className="block size-4" /> : busy ? <ListBullets weight="regular" className="block size-4" /> : <ArrowUp weight="bold" className="block size-4" />}
               </button>
             )}
           </div>
@@ -589,7 +587,7 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
           </div>}
           <textarea ref={area} data-dictation-disabled={send.isPending || undefined} rows={1} value={dictation.value} readOnly={dictation.active} onChange={(e) => setText(e.target.value)} onSelect={() => { if (!dictation.active) { snapSelection(); suggest.track(); } }} onClick={(e) => { if (!dictation.active && !suggest.editModel(e)) suggest.track(); }} aria-label="Mensaje"
             onScroll={(e) => { if (paint.current) paint.current.scrollTop = e.currentTarget.scrollTop; }}
-            placeholder={dictation.active ? "" : answering ? (stack.q?.options?.length ? "Escribe otra respuesta…" : "Escribe tu respuesta…") : t.status === "waiting" && !stack.group ? "Escribe tu respuesta…" : "Escribe al hilo…"}
+            placeholder={dictation.active ? "" : answering ? "Tu respuesta…" : "Escribe al hilo…"}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
               if (dictation.active) {
@@ -630,7 +628,7 @@ function ComposerBase({ t, onSent, area, quotes, onRemoveQuotes, header }: {
           ) : (
             <button type="submit" disabled={answering ? stack.sending || uploading || (dictating && !dictation.active) || dictation.phase === "finishing" : !canSend} title={answering ? "Responder (Enter)" : busy ? "Encolar (Enter) · Mandar ya (Ctrl+Enter)" : "Enviar (Enter)"} aria-label={answering ? "Responder" : "Enviar"}
               className={mobile ? mobileSendButton : iconButton}>
-              {send.isPending || (answering && stack.sending) ? <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : busy && !answering ? <ListBullets weight="regular" className="block size-4" /> : <ArrowUp weight="regular" className="block size-4" />}
+              {send.isPending || (answering && stack.sending) ? <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : answering ? <Check weight="bold" className="block size-4" /> : busy ? <ListBullets weight="regular" className="block size-4" /> : <ArrowUp weight="regular" className="block size-4" />}
             </button>
           )}
         </div>

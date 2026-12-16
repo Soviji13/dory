@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { CaretLeft, CaretRight, CaretUp, Check, Question as QuestionIcon } from "@phosphor-icons/react";
+import { CaretDown, CaretLeft, CaretRight, CaretUp, Check, Clock, Pause, PencilSimple, Question as QuestionIcon, X } from "@phosphor-icons/react";
 import { type Message, type Question } from "../../api/client";
 import { ErrorText } from "../../components/ui";
 import { askQuestions, isAsk } from "./ask";
@@ -9,7 +9,7 @@ import type { QuestionStack } from "../composer/use-question-stack";
 
 // The agent's questions are answered from the composer: QuestionPanel sits
 // inside it with every pending call, one question at a time, and its text box
-// gives the free answer.
+// writes the free answer when the user asks for it.
 // A question the harness asks natively (Claude's AskUserQuestion, Codex's
 // requestUserInput) pauses the turn and the answers resolve its tool call.
 // An asynchronous one (ask_user_async) does not, and travels on its own.
@@ -68,11 +68,17 @@ export function NativeQuestionCard({ m }: { m: Message }) {
   );
 }
 
+// KindIcon tells the questions that stop the agent from those that do not.
+function KindIcon({ blocking }: { blocking: boolean }) {
+  return blocking ? <Pause weight="fill" aria-label="Bloquea" className="size-3.5 shrink-0 text-amber-500" /> : <Clock aria-label="No bloquea" className="size-3.5 shrink-0" />;
+}
+
 const groupLabel = (g: QuestionGroup) => g.questions[0].header || cleanQuestionText(g.questions[0].question);
 
 // QuestionPanel shows the pending questions on top of the composer, joined to
 // it: one group at a time, with a tab for each when there are several. Options
-// answer on click (or with their number); the text box gives any other answer.
+// answer on click (or with their number); the last row turns the text box into
+// the answer. Every kind of question works the same; only its icon changes.
 export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrite: () => void }) {
   const { groups, group, q, step, total, picked, last, busy, locked, answering } = stack;
   // The tab on screen stays in sight on phones, where they do not all fit.
@@ -82,10 +88,10 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
   const multi = !!q.multi_select;
   const later = group.kind === "async";
   if (stack.folded) return (
-    <button type="button" aria-expanded={false} onClick={() => stack.fold(false)}
+    <button type="button" aria-expanded={false} aria-label="Mostrar preguntas" onClick={() => stack.fold(false)}
       className="flex w-full items-center gap-2 rounded-t-3xl border-b border-slate-200 px-4 py-2.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 dark:border-border dark:text-muted dark:hover:bg-raised">
-      <QuestionIcon className="size-4" />{groups.length === 1 ? "1 pregunta pendiente" : `${groups.length} preguntas pendientes`}
-      <span className="ml-auto flex items-center gap-1">Mostrar<CaretUp className="size-3.5" /></span>
+      <KindIcon blocking={groups.some(isBlocking)} />{groups.length === 1 ? "1 pregunta" : `${groups.length} preguntas`}
+      <CaretUp className="ml-auto size-4" />
     </button>
   );
   const nav = "grid size-7 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 disabled:opacity-30 dark:text-muted dark:hover:bg-raised";
@@ -98,7 +104,7 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
             return (
               <button key={g.id} type="button" role="tab" aria-selected={on} disabled={busy} onClick={() => stack.select(g.id)} title={cleanQuestionText(g.questions[0].question)}
                 className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition disabled:opacity-50 ${on ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900" : "border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-border dark:text-text-secondary dark:hover:bg-raised"}`}>
-                {isBlocking(g) && <span className="size-1.5 rounded-full bg-amber-500"><span className="sr-only">El agente espera:</span></span>}
+                <KindIcon blocking={isBlocking(g)} />
                 <span className="max-w-40 truncate">{groupLabel(g)}</span>
               </button>
             );
@@ -114,15 +120,16 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
           }
         }}>
         <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-muted">
-          <QuestionIcon className="size-4 shrink-0" />
-          <span>{total > 1 ? `Pregunta ${step + 1} de ${total}` : "El agente te pregunta"}</span>
+          <span className={`flex items-center gap-1.5 ${later ? "" : "text-amber-700 dark:text-amber-400"}`}><KindIcon blocking={!later} />{later ? "No bloquea" : "Bloquea"}</span>
           {q.header && !(groups.length > 1 && q.header === groupLabel(group)) && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[0.6875rem] dark:bg-raised">{q.header}</span>}
+          {group.failed && <span className="text-red-600 dark:text-red-400">No enviada</span>}
           <span className="ml-auto flex shrink-0 items-center gap-0.5">
-            {group.failed ? <span className="text-red-600 dark:text-red-400">No se pudo enviar</span> : later ? "Puedes responder después" : groups.length > 1 && "El agente espera"}
             {total > 1 && <>
               <button type="button" className={nav} aria-label="Pregunta anterior" title="Anterior" disabled={step === 0 || busy} onClick={stack.back}><CaretLeft className="size-4" /></button>
+              <span className="tabular-nums">{step + 1}/{total}</span>
               <button type="button" className={nav} aria-label="Pregunta siguiente" title="Siguiente" disabled={last || busy} onClick={stack.forward}><CaretRight className="size-4" /></button>
             </>}
+            <button type="button" className={nav} aria-label="Plegar" title="Plegar" disabled={locked} onClick={() => stack.fold(true)}><CaretDown className="size-4" /></button>
           </span>
         </div>
         <p className="mb-1.5 text-[0.9375rem] font-medium text-slate-900 dark:text-white">{cleanQuestionText(q.question)}</p>
@@ -145,32 +152,23 @@ export function QuestionPanel({ stack, onWrite }: { stack: QuestionStack; onWrit
             })}
           </div>
         )}
-        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-          {group.kind !== "message" && (later || !answering) && (
-            <button type="button" className={ghost} disabled={locked} onClick={() => { stack.write(!answering); onWrite(); }}>
-              {answering ? "Volver al mensaje" : q.options?.length ? "Otra respuesta" : "Escribir"}
-            </button>
-          )}
-          {later ? <>
-            <button type="button" className={ghost} disabled={locked} onClick={() => stack.fold(true)}>Ahora no</button>
+        <button type="button" aria-pressed={answering} disabled={locked} onClick={() => { stack.write(!answering); onWrite(); }}
+          className={`-mx-2 mt-0.5 flex w-[calc(100%+1rem)] items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-raised ${answering ? "bg-slate-100 text-slate-900 dark:bg-raised dark:text-white" : "text-slate-600 dark:text-text-secondary"}`}>
+          <span className="grid size-5 shrink-0 place-items-center"><PencilSimple className="size-4" /></span>
+          <span className="min-w-0 flex-1 truncate">{(!answering && stack.written) || (q.options?.length ? "Otra respuesta" : "Escribir respuesta")}</span>
+          {answering && <X aria-hidden="true" className="size-4 shrink-0" />}
+        </button>
+        {(!later || multi || stack.hasAnswer) && (
+          <div className="mt-2 flex items-center justify-end gap-2">
+            {!later && <button type="button" className={ghost} disabled={busy} onClick={stack.cancel}>Cancelar</button>}
+            {!later && total > 1 && <button type="button" className={ghost} disabled={busy} onClick={stack.skip}>Omitir</button>}
             {(multi || stack.hasAnswer) && (
               <button type="button" className={primary} disabled={busy || !stack.hasAnswer} onClick={stack.confirm}>
                 {!last ? "Siguiente" : group.failed ? "Reintentar" : "Responder"}
               </button>
             )}
-          </> : <>
-            <button type="button" className={ghost} disabled={busy} onClick={stack.cancel}>Cancelar</button>
-            {multi ? (
-              <button type="button" className={primary} disabled={busy} onClick={stack.confirm}>
-                {stack.hasAnswer ? (last ? "Responder" : "Siguiente") : (last ? "Enviar sin responder" : "Omitir")}
-              </button>
-            ) : total > 1 && (
-              <button type="button" className={ghost} disabled={busy} onClick={stack.skip}>
-                {last ? "Enviar sin responder" : "Omitir"}
-              </button>
-            )}
-          </>}
-        </div>
+          </div>
+        )}
         <ErrorText error={stack.error} />
       </div>
     </div>

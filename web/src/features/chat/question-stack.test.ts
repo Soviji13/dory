@@ -34,11 +34,12 @@ test("an older ask_user is answered by message, but not once its request was", (
 test("a new question never takes the place of the one on screen", () => {
   const before = pendingGroups([], [asyncMsg("a1", "2026-01-01T00:00:01Z")]);
   const after = pendingGroups([request("r1", "2026-01-01T00:00:02Z")], [asyncMsg("a1", "2026-01-01T00:00:01Z")]);
-  assert.equal(currentGroup(before, "", false).id, "a1");
-  assert.equal(currentGroup(after, "a1", false).id, "a1");
-  assert.equal(currentGroup(after, "a1", true).id, "r1");
-  assert.equal(currentGroup(after, "gone", false).id, "r1");
-  assert.equal(currentGroup([], "a1", false), undefined);
+  assert.equal(currentGroup(before, "", null).id, "a1");
+  assert.equal(currentGroup(after, "a1", null).id, "a1");
+  assert.equal(currentGroup(after, "a1", ["a1"]).id, "r1");
+  assert.equal(currentGroup(after, "a1", ["a1", "r1"]).id, "a1");
+  assert.equal(currentGroup(after, "gone", null).id, "r1");
+  assert.equal(currentGroup([], "a1", null), undefined);
 });
 
 test("a written answer replaces a choice and joins several", () => {
