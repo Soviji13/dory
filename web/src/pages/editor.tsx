@@ -1,30 +1,25 @@
-import { Code,FolderOpen } from "@phosphor-icons/react";
+import { Code, FolderOpen } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { useProjects } from "../api/queries/hooks";
 import { FilesPanel } from "../features/files/files-panel";
+import { useEditorFollowProject, useEditorProject } from "../lib/files/editor-settings";
 import { projectScope } from "../lib/files/scope";
-import { setProject,useProject } from "../project";
+import { setProject, useProject } from "../project";
 
 export function Editor() {
-  const projectId = useProject();
+  const globalProject = useProject();
+  const [follow] = useEditorFollowProject();
+  const [ownProject, setOwnProject] = useEditorProject();
+  const effectiveId = follow ? globalProject : ownProject;
   const projects = useProjects();
-  const project = projects.data?.find((p) => p.id === projectId);
+  const project = projects.data?.find((p) => p.id === effectiveId);
+  const pick = (id: string) => follow ? setProject(id) : setOwnProject(id);
+  const back = () => follow ? setProject("") : setOwnProject("");
 
-  if (projectId) {
+  if (effectiveId) {
     return (
       <div className="flex h-[calc(100dvh_-_4rem_-_1px_-_var(--tabbar))] min-h-0 flex-col sm:h-[calc(100dvh-3rem-2px)]">
-        <header className="mb-2 flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-1 pb-2 dark:border-border">
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold text-slate-900 dark:text-white">{project?.name ?? "Proyecto"}</h1>
-            <p className="text-xs text-slate-500 dark:text-muted">Editor del proyecto</p>
-          </div>
-          <Link to="/projects" className="shrink-0 rounded-md px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-text-secondary dark:hover:bg-raised">
-            Cambiar proyecto
-          </Link>
-        </header>
-        <div className="min-h-0 flex-1">
-          <FilesPanel scope={projectScope(projectId)} active />
-        </div>
+        <FilesPanel scope={projectScope(effectiveId)} active title={project?.name ?? "Proyecto"} onBack={back} />
       </div>
     );
   }
@@ -47,7 +42,7 @@ export function Editor() {
       {!!projects.data?.length ? (
         <div className="grid w-full max-w-xl gap-2 sm:grid-cols-2">
           {projects.data.map((p) => (
-            <button key={p.id} type="button" onClick={() => setProject(p.id)}
+            <button key={p.id} type="button" onClick={() => pick(p.id)}
               className="flex min-h-11 items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-sm font-medium text-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:border-border dark:bg-surface dark:text-text dark:hover:bg-raised">
               <FolderOpen weight="duotone" className="size-5 shrink-0 text-slate-500 dark:text-muted" aria-hidden="true" />
               <span className="min-w-0 truncate">{p.name}</span>

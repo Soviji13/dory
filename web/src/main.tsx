@@ -21,6 +21,7 @@ import { Button,Input,Label,errMsg } from "./components/ui";
 import { UsageQuick } from "./components/usage-quick";
 import "./index.css";
 import { events } from "./lib/store";
+import { useEditorShowInSidebar } from "./lib/files/editor-settings";
 import { WindowClose } from "./lib/window-close";
 import { Threads,ThreadsHome } from "./pages/threads";
 import { applyUiFont } from "./lib/fonts";
@@ -162,6 +163,7 @@ function VersionBadge() {
 
 function Layout() {
   const qc = useQueryClient();
+  const [showEditor] = useEditorShowInSidebar();
   const me = useMe({ retry: false });
   const logout = useLogout({ onSuccess: () => forget(qc) });
   // A saved session that the node no longer accepts: drop everything saved.
@@ -267,7 +269,7 @@ function Layout() {
       <Link to="/github" className={railLink} aria-label="GitHub" title="GitHub"><GitPullRequest weight="duotone" className={railIco} aria-hidden="true" /></Link>
 
       <Link to="/artifacts" className={railLink} aria-label="Artefactos" title="Artefactos"><Files weight="duotone" className={railIco} aria-hidden="true" /></Link>
-      <Link to="/editor" className={railLink} aria-label="Editor" title="Editor del proyecto"><Code weight="duotone" className={railIco} aria-hidden="true" /></Link>
+      {showEditor && <Link to="/editor" className={railLink} aria-label="Editor" title="Editor del proyecto"><Code weight="duotone" className={railIco} aria-hidden="true" /></Link>}
       <Link to="/connectors" className={railLink} aria-label="Conectores" title="Conectores"><Plugs weight="duotone" className={railIco} aria-hidden="true" /></Link>
       <Link to="/usage" className={railLink} aria-label="Uso" title="Uso"><ChartBar weight="duotone" className={railIco} aria-hidden="true" /></Link>
     </>
@@ -278,7 +280,7 @@ function Layout() {
   const moreLinks = (
     <>
       <Link to="/artifacts" className={link}><Files weight="duotone" className={ico} aria-hidden="true" />Artefactos</Link>
-      <Link to="/editor" className={link}><Code weight="duotone" className={ico} aria-hidden="true" />Editor</Link>
+      {showEditor && <Link to="/editor" className={link}><Code weight="duotone" className={ico} aria-hidden="true" />Editor</Link>}
       <Link to="/connectors" className={link}><Plugs weight="duotone" className={ico} aria-hidden="true" />Conectores</Link>
       <Link to="/usage" className={link}><ChartBar weight="duotone" className={ico} aria-hidden="true" />Uso</Link>
     </>
