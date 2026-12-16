@@ -16,11 +16,11 @@ export const needsAttention = (t: Thread) =>
   !t.archived_at && !t.settled_at && !snoozed(t) && (t.status === "waiting" || t.status === "error");
 
 export const useThreadsAttention = (o?: Opts<ThreadList>) =>
-  useQuery({ queryKey: qk.threads("all"), queryFn: () => api.threads(), placeholderData: keepPreviousData, ...o });
+  useQuery({ queryKey: qk.threads("all"), queryFn: ({ signal }) => api.allThreads(false, signal), placeholderData: keepPreviousData, ...o });
 export const useThreadList = (filter: string, o?: Opts<ThreadList>) =>
   useQuery({
     queryKey: qk.threads(filter === "archived" ? "archived" : "all"),
-    queryFn: () => api.threads(undefined, filter === "archived"),
+    queryFn: ({ signal }) => api.allThreads(filter === "archived", signal),
     placeholderData: keepPreviousData,
     ...o,
   });
