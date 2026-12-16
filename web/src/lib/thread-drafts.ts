@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Attachment } from "../api/client";
 import type { DraftQuote } from "../features/chat/quote-selection";
+import { readAnswers, type AnswerDrafts } from "../features/chat/answer-drafts";
 import type { Tokens } from "../features/composer/composer-tokens";
 import { storage, storageKeys } from "./storage";
 
@@ -13,12 +14,14 @@ export type ThreadDraft = {
   tokens: Tokens;
   quotes: DraftQuote[];
   files: Attachment[];
+  // answers are the half-written ones to the pending questions.
+  answers: AnswerDrafts | null;
   updated_at: number;
 };
 
-type DraftFields = Pick<ThreadDraft, "text" | "tokens" | "quotes" | "files">;
+type DraftFields = Pick<ThreadDraft, "text" | "tokens" | "quotes" | "files" | "answers">;
 
-const isEmpty = (d: DraftFields) => !d.text.trim() && d.quotes.length === 0 && d.files.length === 0;
+const isEmpty = (d: DraftFields) => !d.text.trim() && d.quotes.length === 0 && d.files.length === 0 && !d.answers;
 
 function parseDraft(raw: unknown): ThreadDraft | null {
   if (!raw || typeof raw !== "object") return null;
@@ -29,7 +32,7 @@ function parseDraft(raw: unknown): ThreadDraft | null {
   const quotes = Array.isArray(d.quotes) ? (d.quotes as DraftQuote[]) : [];
   const files = Array.isArray(d.files) ? (d.files as Attachment[]) : [];
   const updated_at = typeof d.updated_at === "number" && Number.isFinite(d.updated_at) ? d.updated_at : 0;
-  const draft: ThreadDraft = { v: DRAFT_VERSION, text, tokens, quotes, files, updated_at };
+  const draft: ThreadDraft = { v: DRAFT_VERSION, text, tokens, quotes, files, answers: readAnswers(d.answers), updated_at };
   return isEmpty(draft) ? null : draft;
 }
 
@@ -100,6 +103,7 @@ export function saveThreadDraft(threadId: string, patch: Partial<DraftFields>) {
     tokens: patch.tokens ?? current?.tokens ?? {},
     quotes: patch.quotes ?? current?.quotes ?? [],
     files: patch.files ?? current?.files ?? [],
+    answers: patch.answers !== undefined ? patch.answers : current?.answers ?? null,
     updated_at: Date.now(),
   };
   if (isEmpty(next)) {
@@ -116,6 +120,11 @@ export function saveThreadDraft(threadId: string, patch: Partial<DraftFields>) {
   // Typing only refreshes the timestamp of a draft that already exists; notifying
   // would re-render the whole thread list on every pause while writing.
   if (!current || current.quotes !== next.quotes) emit();
+}
+
+// clearSentMessage empties the message of a draft and keeps its answers.
+export function clearSentMessage(threadId: string) {
+  saveThreadDraft(threadId, { text: "", tokens: {}, quotes: [], files: [] });
 }
 
 export function clearThreadDraft(threadId: string) {

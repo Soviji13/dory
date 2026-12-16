@@ -64,20 +64,6 @@ export function asyncState(m: Message): { id: string; state: string; open: boole
   return { id: String(m.params?.request_id ?? ""), state, open: state === "open" || state === "failed" };
 }
 
-export type AsyncDraft = { picked: string[]; text: string; files?: Attachment[]; uploading?: boolean };
-
-// asyncDraftAnswers is what a draft sends, or nothing while a question is left.
-export function asyncDraftAnswers(questions: Question[], draft: AsyncDraft[]): string[][] | undefined {
-  const answers = questions.map((q, i) => {
-    // Files alone are an answer; the server writes their paths after it.
-    const text = draft[i]?.text.trim() || (draft[i]?.files?.length && !draft[i]?.picked.length ? "(ver adjuntos)" : "");
-    const picked = draft[i]?.picked ?? [];
-    if (q.multi_select) return text ? [...picked, text] : picked;
-    return text ? [text] : picked.slice(0, 1);
-  });
-  return questions.length && !draft.some((d) => d?.uploading) && answers.every((a) => a.length) ? answers : undefined;
-}
-
 const attachmentFooter = "\n\nFicheros adjuntos (léelos desde su ruta):\n";
 
 // splitAnswer separates what the user wrote from the files listed after it.
@@ -95,14 +81,9 @@ export function splitAnswer(answer: string): { text: string; files: { id: string
   return { text: text === "(ver adjuntos)" ? "" : text, files };
 }
 
-// asyncEditable says whether a card takes an answer now. A sent answer blocks it
-// until its state moves; a delivery that failed can be retried.
-export const asyncEditable = (state: string, sending: boolean, sent: boolean) =>
-  (state === "failed" && !sending) || (state === "open" && !sending && !sent);
-
 // draftFromAnswer rebuilds what the user had chosen, written and attached from
 // a stored answer, so a retry sends exactly what the card shows.
-export function draftFromAnswer(q: Question): AsyncDraft {
+export function draftFromAnswer(q: Question): { picked: string[]; text: string; files: Attachment[] } {
   const labels = new Set((q.options ?? []).map((o) => o.label));
   const parts = (q.answer ?? []).map(splitAnswer);
   const texts = parts.map((p) => p.text).filter(Boolean);

@@ -15,7 +15,7 @@ export type ComposerFilesOptions = {
   round?: boolean;
 };
 
-const revokePreview = (preview: string) => {
+export const revokePreview = (preview: string) => {
   if (preview.startsWith("blob:")) URL.revokeObjectURL(preview);
 };
 
