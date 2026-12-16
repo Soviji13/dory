@@ -13,6 +13,7 @@ type Git interface {
 	Ignored(ctx context.Context, root string, paths []string) (map[string]bool, error)
 	Show(ctx context.Context, root, ref, path string) ([]byte, bool, error)
 	Base(ctx context.Context, root, against string) (string, error)
+	EolWarning(ctx context.Context, root, rel string, content []byte) string
 }
 
 // Searcher finds text in the files of a folder.
@@ -276,7 +277,7 @@ func (s *Service) originalIn(ctx context.Context, r *Root, rel, against string) 
 	if IsBinary(data) {
 		return Original{Exists: true, Base: base, Binary: true}, nil
 	}
-	return Original{Content: string(data), Exists: true, Base: base}, nil
+	return Original{Content: string(data), Exists: true, Base: base, EolWarning: s.Git.EolWarning(ctx, r.Dir(), canonRel, data)}, nil
 }
 
 // Search searches for text across the thread's workspace.
