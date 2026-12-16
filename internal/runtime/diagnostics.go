@@ -52,7 +52,7 @@ func (m *Manager) CaptureClient(ctx context.Context, thread string, notify func(
 		return nil, errors.New("the originating window did not respond in time")
 	case png := <-req.result:
 		if len(png) == 0 {
-			return nil, errors.New("capture cancelled or unavailable on this client")
+			return nil, errors.New("capture cancelled or unavailable on this client. On the web it needs HTTPS or localhost and a desktop browser with Capture Handle, such as Chrome or Edge (Safari and Firefox lack it). Dory Desktop captures natively")
 		}
 		return png, nil
 	}

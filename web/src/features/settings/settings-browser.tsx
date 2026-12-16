@@ -63,10 +63,21 @@ function CookieSettings() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (window.doryDesktop?.platform === "darwin") return;
     bridge?.importSources?.().then((r) => { setList(r); setSettings({ ...r.settings, source: r.settings.source || r.default }); });
   }, [bridge]);
 
   if (!bridge?.importSources) return null;
+  if (window.doryDesktop?.platform === "darwin") {
+    return (
+      <section aria-labelledby="cookies-title" className="space-y-2">
+        <h2 id="cookies-title" className="text-lg font-semibold">Cookies</h2>
+        <p className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:border-border dark:bg-raised dark:text-muted">
+          <Info weight="regular" className="size-4 shrink-0" aria-hidden="true" />En macOS, Dory no importa las sesiones de otros navegadores. Esta función solo está disponible en Linux. Inicia sesión directamente en el navegador del hilo. Algunos sitios, como Google, pueden rechazarlo.
+        </p>
+      </section>
+    );
+  }
   const save = async (next: CookieImportSettings) => { setSettings(next); await bridge.importSettings?.(next); };
   const importNow = async () => {
     setBusy(true);

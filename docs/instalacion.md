@@ -33,7 +33,7 @@ chmod +x ~/.local/bin/dory && dory restart
 
 ### Navegador de los hilos
 
-El navegador de los hilos usa Chromium en el nodo, sin interfaz. Dory busca `chromium`, `chromium-browser`, `google-chrome-stable`, `google-chrome` o `chrome` en el `PATH`, o la ruta de `DORY_CHROMIUM`. Sin él, las herramientas `browser_*` devuelven un error. En Arch: `sudo pacman -S chromium`; en Debian o Ubuntu: `sudo apt install chromium`.
+El navegador de los hilos usa Chromium sin interfaz en el nodo. Si defines `DORY_CHROMIUM`, Dory usa esa ruta. En caso contrario, busca `chromium`, `chromium-browser`, `google-chrome-stable`, `google-chrome` o `chrome` en el `PATH`. Después comprueba las carpetas habituales de Windows o, en macOS, `/Applications` y `~/Applications`. En Mac reconoce Chrome, Chromium, Edge y Brave. Si no encuentra ninguno, intenta descargar Chrome Headless Shell. También puedes instalar Chromium con `sudo pacman -S chromium` en Arch o `sudo apt install chromium` en Debian y Ubuntu.
 
 El perfil (cookies y sesiones) se guarda en `browser-profile/` dentro del directorio de datos y lo comparten todos los hilos del nodo. Chromium arranca al usarlo y se cierra tras 10 minutos sin uso.
 
