@@ -28,7 +28,8 @@ import { fileBuffers, useThreadBuffers } from "../../lib/files/buffers";
 import { makeFilesClient } from "../../lib/files/client";
 import { FileEventsClient } from "../../lib/files/events";
 import { purgeEditorState } from "../../lib/files/editor-state-cache";
-import { scopeKey, type FilesScope } from "../../lib/files/scope";
+import { scopeKey, threadScope, type FilesScope } from "../../lib/files/scope";
+import { showPanelTab } from "../thread/side-panel";
 import { baseName } from "../../lib/files/tree";
 import { editorExplorerFontSize, useEditorExplorerZoom } from "../../lib/files/editor-settings";
 import { useEditorVim } from "../../lib/files/vim";
@@ -355,6 +356,10 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
           title: `Pregunta sobre ${baseName(sel.path)}:${sel.startLine}`,
           text: prompt,
         });
+        // Open the asked-about file in the new thread's side panel, jumped
+        // to the fragment's first line so it is visible in large files too.
+        fileBuffers.open(scopeKey(threadScope(created.thread_id)), sel.path, { preview: false, view: "editor", line: sel.startLine });
+        showPanelTab(created.thread_id, "files");
         void navigate({ to: "/threads/$threadId", params: { threadId: created.thread_id } });
       }
     } catch (err) {
