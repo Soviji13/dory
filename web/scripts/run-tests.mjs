@@ -41,6 +41,8 @@ const sourceFiles = [
   "src/features/composer/speech-selection.test.ts",
   "src/lib/folder-path.ts",
   "src/lib/folder-path.test.ts",
+  "src/lib/zoom-slider.ts",
+  "src/lib/zoom-slider.test.ts",
 ];
 
 const testFiles = [
@@ -63,6 +65,7 @@ const testFiles = [
   ".test/features/settings/input-normalize.test.js",
   ".test/features/composer/speech-selection.test.js",
   ".test/lib/folder-path.test.js",
+  ".test/lib/zoom-slider.test.js",
 ];
 
 const tscBin = resolve("node_modules/typescript/bin/tsc");
