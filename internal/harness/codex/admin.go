@@ -39,6 +39,11 @@ func (Codex) InstallCommand() []string {
 
 // Usage reads the account rate limits from codex app-server.
 func (c Codex) Usage(ctx context.Context) ([]harness.Window, error) {
+	c.renew(ctx)
+	return c.readUsage(ctx)
+}
+
+func (c Codex) readUsage(ctx context.Context) ([]harness.Window, error) {
 	requests := []string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"dory","title":"Dory","version":"2"}}}`,
 		`{"jsonrpc":"2.0","method":"initialized"}`,
