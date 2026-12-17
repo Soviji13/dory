@@ -82,6 +82,7 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
   const [splitSide, setSplitSide] = useState<"left" | "right">("right");
   const [dropSide, setDropSide] = useState<"left" | "right" | null>(null);
   const [saveConflictPath, setSaveConflictPath] = useState<string | null>(null);
+  const [dismissedEolPaths, setDismissedEolPaths] = useState<ReadonlySet<string>>(new Set());
 
   const activeFile = state.active ? state.files[state.active] : undefined;
   const splitFile = state.split && state.split !== state.active ? state.files[state.split] : undefined;
@@ -440,6 +441,17 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
 
   // Navigate between modified files.
   const modifiedPaths = useMemo(() => statusEntries.map((e) => e.path), [statusEntries]);
+
+  // A dismissed LF/CRLF warning stays dismissed for that file until the
+  // file is clean again; the next diff cycle shows it once more.
+  useEffect(() => {
+    if (!statusQuery.data) return;
+    setDismissedEolPaths((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((p) => modifiedPaths.includes(p)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [statusQuery.data, modifiedPaths]);
   const navigateModified = (delta: number) => {
     if (modifiedPaths.length === 0) return;
     const idx = activeFile ? modifiedPaths.indexOf(activeFile.path) : -1;
@@ -499,6 +511,12 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
   })();
   const splitDiffNotice = splitFile?.view === "diff" ? (splitOriginalQuery.data?.eol_warning ?? null) : null;
 
+  const visibleDiffEolNotice =
+    diffEolNotice && activeFile && !dismissedEolPaths.has(activeFile.path) ? diffEolNotice : null;
+  const visibleSplitDiffNotice =
+    splitDiffNotice && splitFile && !dismissedEolPaths.has(splitFile.path) ? splitDiffNotice : null;
+  const dismissEolNotice = (path: string) => setDismissedEolPaths((prev) => new Set(prev).add(path));
+
   // The split pane: a second file shown next to the active one.
   const splitPane = splitFile ? (
     <div
@@ -523,13 +541,22 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
           <X weight="regular" className="size-3.5" />
         </button>
       </div>
-      {splitDiffNotice && (
+      {visibleSplitDiffNotice && (
         <div
           className="flex items-center gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-800 dark:text-amber-300"
-          title={splitDiffNotice}
+          title={visibleSplitDiffNotice}
         >
           <Warning weight="regular" className="size-3.5 shrink-0" />
-          <span className="truncate">{splitDiffNotice}</span>
+          <span className="min-w-0 flex-1 truncate">{visibleSplitDiffNotice}</span>
+          <button
+            type="button"
+            onClick={() => dismissEolNotice(splitFile.path)}
+            aria-label="Cerrar aviso de finales de línea"
+            title="Cerrar aviso"
+            className="grid size-5 shrink-0 place-items-center rounded hover:bg-amber-500/20"
+          >
+            <X weight="regular" className="size-3" />
+          </button>
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-hidden">
@@ -993,13 +1020,22 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
               </div>
             )}
 
-            {diffEolNotice && (
+            {visibleDiffEolNotice && (
               <div
                 className="flex items-center gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 font-mono text-[11px] text-amber-800 dark:text-amber-300"
-                title={diffEolNotice}
+                title={visibleDiffEolNotice}
               >
                 <Warning weight="regular" className="size-3.5 shrink-0" />
-                <span className="truncate">{diffEolNotice}</span>
+                <span className="min-w-0 flex-1 truncate">{visibleDiffEolNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => dismissEolNotice(activeFile.path)}
+                  aria-label="Cerrar aviso de finales de línea"
+                  title="Cerrar aviso"
+                  className="grid size-5 shrink-0 place-items-center rounded hover:bg-amber-500/20"
+                >
+                  <X weight="regular" className="size-3" />
+                </button>
               </div>
             )}
 
