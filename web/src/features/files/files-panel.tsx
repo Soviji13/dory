@@ -524,7 +524,7 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
         splitSide === "left" ? "border-r" : "border-l"
       }`}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-2.5 py-1 text-xs dark:border-border">
+      <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-2.5 text-xs dark:border-border">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate font-mono text-[11px] text-slate-500 dark:text-muted" title={splitFile.path}>
             {splitFile.path}
@@ -798,7 +798,7 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
             {splitSide === "left" && splitPane}
             <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
             {/* File header: path, Editor/Diff toggle, modified nav, Save */}
-            <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-2.5 py-1 text-xs dark:border-border">
+            <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-2.5 text-xs dark:border-border">
               <div className="flex min-w-0 items-center gap-1.5">
                 <button
                   type="button"
