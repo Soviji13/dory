@@ -64,8 +64,8 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
   const navigate = useNavigate();
   // Defaults for a fresh thread when asking about a selection from the
   // project editor; unused for thread scopes (the message goes to that thread).
-  const [askMode, setAskMode] = useState<"code" | "chat">("code");
-  const askLaunch = useLaunchForm({ section: "editor-ask", mode: askMode, project: scope.kind === "project" ? scope.id : undefined });
+  // Asking always opens a code thread in the file's project.
+  const askLaunch = useLaunchForm({ section: "editor-ask", project: scope.kind === "project" ? scope.id : undefined });
   const askMobile = useMobile();
   // The same model/provider/effort selector as the chats (ModelPicker),
   // wired to the ask launch form exactly like the home composer does.
@@ -350,10 +350,8 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
         }
         const created = await threadsApi.createThread({
           ...askLaunch.value,
-          mode: askMode,
-          // Code threads work on the file's project; chat threads carry only
-          // the fragment included in the prompt.
-          ...(askMode === "code" ? { project_id: scope.id } : {}),
+          mode: "code",
+          project_id: scope.id,
           title: `Pregunta sobre ${baseName(sel.path)}:${sel.startLine}`,
           text: prompt,
         });
@@ -364,7 +362,7 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
     } finally {
       setAskBusy(false);
     }
-  }, [activeSelection, askQuestion, askBusy, scope, askLaunch, askMode, navigate]);
+  }, [activeSelection, askQuestion, askBusy, scope, askLaunch, navigate]);
 
   // Dropping a tab onto the editor area opens it split on that side.
   const onEditorDragOver = (e: React.DragEvent) => {
@@ -953,29 +951,6 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
                 </pre>
                 {scope.kind === "project" && (
                   <div className="mb-2 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <div className="flex items-center rounded border border-slate-200 p-0.5 dark:border-border" role="radiogroup" aria-label="Modo de la pregunta">
-                        {(["code", "chat"] as const).map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            role="radio"
-                            aria-checked={askMode === m}
-                            onClick={() => setAskMode(m)}
-                            className={`rounded px-1.5 py-0.5 text-[11px] ${
-                              askMode === m
-                                ? "bg-slate-200/80 text-slate-900 dark:bg-raised dark:text-text"
-                                : "text-slate-500 dark:text-muted"
-                            }`}
-                          >
-                            {m === "code" ? "Código" : "Chat"}
-                          </button>
-                        ))}
-                      </div>
-                      <span className="min-w-0 flex-1 truncate text-right text-[11px] text-slate-400 dark:text-muted">
-                        {askMode === "code" ? "Hilo en el proyecto del archivo" : "Chat sin proyecto"}
-                      </span>
-                    </div>
                     {askLaunch.nodes.length > 1 && (
                       <Label text="Nodo">
                         <Select value={askLaunch.value.node} onChange={askLaunch.setNode} options={askLaunch.nodes} />
@@ -1017,9 +992,6 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
                   placeholder="¿Qué hace este código? ¿Qué haría si…?"
                   aria-label="Pregunta sobre el fragmento seleccionado"
                 />
-                <p className="mt-1 text-[11px] text-slate-400 dark:text-muted">
-                  La IA puede consultar el resto del archivo si lo necesita; la pregunta se centra en el fragmento.
-                </p>
                 {askError && <p role="alert" className="mt-2 text-xs text-rose-600 dark:text-rose-400">{askError}</p>}
                 {askDone && <p role="status" className="mt-2 text-xs text-accent dark:text-accent-text">{askDone}</p>}
                 <div className="mt-2 flex items-center justify-end gap-2">
