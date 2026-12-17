@@ -26,7 +26,11 @@ function ZoomControl({
   max: number;
   onChange: (percent: number) => void;
 }) {
-  const fill = ((zoom - min) / (max - min)) * 100;
+  // The slider is calibrated around 100%: its physical centre is the default
+  // value, the left half spans min–100 and the right half 100–max. A plain
+  // min–max range would put the centre at (min+max)/2, not at 100%.
+  const pos = zoom <= 100 ? ((zoom - min) / (100 - min)) * 50 : 50 + ((zoom - 100) / (max - 100)) * 50;
+  const fromPos = (p: number) => Math.round(p <= 50 ? min + (p / 50) * (100 - min) : 100 + ((p - 50) / 50) * (max - 100));
   return (
     <div className="space-y-2 rounded-lg border border-slate-200 px-3 py-2.5 dark:border-border">
       <label htmlFor={id} className="flex items-center text-sm font-medium">
@@ -36,13 +40,13 @@ function ZoomControl({
       <input
         id={id}
         type="range"
-        min={min}
-        max={max}
-        step={5}
-        value={zoom}
-        onChange={(event) => onChange(Number(event.target.value))}
+        min={0}
+        max={200}
+        step={1}
+        value={pos}
+        onChange={(event) => onChange(fromPos(Number(event.target.value)))}
         className="ui-range w-full"
-        style={{ "--fill": `${fill}%` } as React.CSSProperties}
+        style={{ "--fill": `${pos / 2}%` } as React.CSSProperties}
       />
       <div className="flex justify-between text-[11px] text-slate-400 dark:text-muted">
         <span>{min}%</span>
