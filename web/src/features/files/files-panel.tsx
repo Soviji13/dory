@@ -40,6 +40,10 @@ const DiffView = lazy(() => import("./diff-view"));
 
 const EMPTY_STATUS: FsStatusEntry[] = [];
 
+// The split-drop hint only offers itself once the drag is well below the
+// tabs/header zone; higher up, dragging a tab means reordering it.
+const splitDropMinY = (height: number) => Math.max(96, height * 0.25);
+
 type FilesPanelProps = {
   scope: FilesScope;
   active: boolean;
@@ -342,17 +346,23 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
   // Dropping a tab onto the editor area opens it split on that side.
   const onEditorDragOver = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes(FILE_DRAG_TYPE)) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    if (e.clientY - r.top < splitDropMinY(r.height)) {
+      // Still over the tabs/header zone: that's a tab reorder, not a split.
+      setDropSide(null);
+      return;
+    }
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    const r = e.currentTarget.getBoundingClientRect();
     setDropSide(e.clientX < r.left + r.width / 3 ? "left" : "right");
   };
   const onEditorDrop = (e: React.DragEvent) => {
     const path = e.dataTransfer.getData(FILE_DRAG_TYPE);
     setDropSide(null);
     if (!path || path === state.active) return;
-    e.preventDefault();
     const r = e.currentTarget.getBoundingClientRect();
+    if (e.clientY - r.top < splitDropMinY(r.height)) return;
+    e.preventDefault();
     setSplitSide(e.clientX < r.left + r.width / 3 ? "left" : "right");
     fileBuffers.setSplit(key, path);
   };
@@ -687,19 +697,6 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
         }}
         onDrop={onEditorDrop}
       >
-        {dropSide && (
-          <>
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-y-0 z-20 bg-accent/10 ring-1 ring-accent ring-inset ${
-                dropSide === "left" ? "left-0 w-1/3" : "right-0 w-1/3"
-              }`}
-            />
-            <span className={`pointer-events-none absolute top-12 z-20 text-[11px] font-medium text-accent ${dropSide === "left" ? "left-3" : "right-3"}`}>
-              Soltar para abrir al lado
-            </span>
-          </>
-        )}
         <EditorTabs
           tabs={state.tabs}
           active={state.active}
@@ -757,7 +754,20 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
           </div>
         ) : (
           <>
-          <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
+          <div className="relative flex min-h-0 flex-1 flex-row overflow-hidden">
+            {dropSide && (
+              <>
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-y-0 z-20 bg-accent/10 ring-1 ring-accent ring-inset ${
+                    dropSide === "left" ? "left-0 w-1/3" : "right-0 w-1/3"
+                  }`}
+                />
+                <span className={`pointer-events-none absolute top-10 z-20 text-[11px] font-medium text-accent ${dropSide === "left" ? "left-3" : "right-3"}`}>
+                  Soltar para abrir al lado
+                </span>
+              </>
+            )}
             {splitSide === "left" && splitPane}
             <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
             {/* File header: path, Editor/Diff toggle, modified nav, Save */}

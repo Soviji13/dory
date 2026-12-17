@@ -60,7 +60,9 @@ export function EditorTabs({
               setDropIndicator(null);
             }}
             onDragOver={(e) => {
+              // Reordering never bubbles to the split-drop handler.
               e.preventDefault();
+              e.stopPropagation();
               e.dataTransfer.dropEffect = "move";
               const rect = e.currentTarget.getBoundingClientRect();
               setDropIndicator({
@@ -70,6 +72,7 @@ export function EditorTabs({
             }}
             onDrop={(e) => {
               e.preventDefault();
+              e.stopPropagation();
               const draggedPath = e.dataTransfer.getData(FILE_DRAG_TYPE) || draggingPath;
               const rect = e.currentTarget.getBoundingClientRect();
               const side = dropIndicator?.index === idx
