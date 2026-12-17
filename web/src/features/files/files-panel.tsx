@@ -18,8 +18,12 @@ import { ApiError } from "../../api/http";
 import { qk } from "../../api/queries/keys";
 import { threadsApi } from "../../api/threads";
 import type { FsStatusEntry } from "../../api/types.gen";
+import { Label, Select } from "../../components/ui";
+import { modelEffort, modelId } from "../../effort";
 import { DictationField } from "../composer/dictation-field";
-import { useLaunchForm } from "../composer/launch-picker";
+import { ProviderIcon, useLaunchForm } from "../composer/launch-picker";
+import { ModelPicker } from "../composer/model-picker";
+import { useMobile } from "../../lib/use-mobile";
 import { fileBuffers, useThreadBuffers } from "../../lib/files/buffers";
 import { makeFilesClient } from "../../lib/files/client";
 import { FileEventsClient } from "../../lib/files/events";
@@ -62,6 +66,24 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
   // project editor; unused for thread scopes (the message goes to that thread).
   const [askMode, setAskMode] = useState<"code" | "chat">("code");
   const askLaunch = useLaunchForm({ section: "editor-ask", mode: askMode, project: scope.kind === "project" ? scope.id : undefined });
+  const askMobile = useMobile();
+  // The same model/provider/effort selector as the chats (ModelPicker),
+  // wired to the ask launch form exactly like the home composer does.
+  const askModels = askLaunch.providers.flatMap((provider) =>
+    provider.models.map((model) => ({
+      value: JSON.stringify([provider.id, modelId(model)]),
+      label: model.name,
+      modelId: modelId(model),
+      icon: <ProviderIcon driver={provider.id} model={model.slug} />,
+      provider: provider.id,
+      model,
+    })),
+  );
+  const askEffortsOf = (value: string) => {
+    const option = askModels.find((m) => m.value === value);
+    const efforts = option?.model.efforts;
+    return option && efforts?.length ? { values: efforts, initial: modelEffort(option.provider, option.model) } : undefined;
+  };
   const state = useThreadBuffers(key);
   const [sidebarMode, setSidebarMode] = useState<"tree" | "search">("tree");
   const [sidebarWidth, setSidebarWidth] = useState(230);
@@ -954,10 +976,30 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
                         {askMode === "code" ? "Hilo en el proyecto del archivo" : "Chat sin proyecto"}
                       </span>
                     </div>
-                    {askLaunch.fields}
+                    {askLaunch.nodes.length > 1 && (
+                      <Label text="Nodo">
+                        <Select value={askLaunch.value.node} onChange={askLaunch.setNode} options={askLaunch.nodes} />
+                      </Label>
+                    )}
+                    <ModelPicker
+                      compact={askMobile}
+                      align="right"
+                      models={askModels}
+                      providers={askLaunch.providers}
+                      modelId={askLaunch.value.model}
+                      selected={askLaunch.value.provider ? JSON.stringify([askLaunch.value.provider, askLaunch.value.model]) : ""}
+                      effort={askLaunch.value.effort}
+                      effortsOf={askEffortsOf}
+                      onSelectClose={() => document.getElementById("editor-ask-question")?.focus()}
+                      onChange={(value, effort) => {
+                        const picked = askModels.find((m) => m.value === value);
+                        if (picked) askLaunch.selectModel(picked.provider, picked.model, effort);
+                      }}
+                    />
                   </div>
                 )}
                 <DictationField
+                  id="editor-ask-question"
                   autoFocus
                   value={askQuestion}
                   onValue={setAskQuestion}
