@@ -1,10 +1,64 @@
-import { EDITOR_ZOOM_MAX, EDITOR_ZOOM_MIN, useEditorFollowProject, useEditorShowInSidebar, useEditorZoom } from "../../lib/files/editor-settings";
+import {
+  EDITOR_EXPLORER_ZOOM_MAX,
+  EDITOR_EXPLORER_ZOOM_MIN,
+  EDITOR_ZOOM_MAX,
+  EDITOR_ZOOM_MIN,
+  useEditorExplorerZoom,
+  useEditorFollowProject,
+  useEditorShowInSidebar,
+  useEditorZoom,
+} from "../../lib/files/editor-settings";
+
+function ZoomControl({
+  id,
+  label,
+  help,
+  zoom,
+  min,
+  max,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  help: string;
+  zoom: number;
+  min: number;
+  max: number;
+  onChange: (percent: number) => void;
+}) {
+  const fill = ((zoom - min) / (max - min)) * 100;
+  return (
+    <div className="space-y-2 rounded-lg border border-slate-200 px-3 py-2.5 dark:border-border">
+      <label htmlFor={id} className="flex items-center text-sm font-medium">
+        {label}
+        <span className="ml-auto rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600 dark:bg-raised dark:text-muted">{zoom}%</span>
+      </label>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={5}
+        value={zoom}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="ui-range w-full"
+        style={{ "--fill": `${fill}%` } as React.CSSProperties}
+      />
+      <div className="flex justify-between text-[11px] text-slate-400 dark:text-muted">
+        <span>{min}%</span>
+        <button type="button" className="hover:text-slate-700 dark:hover:text-white" onClick={() => onChange(100)}>100%</button>
+        <span>{max}%</span>
+      </div>
+      <p className="text-xs text-slate-500 dark:text-muted">{help}</p>
+    </div>
+  );
+}
 
 export function EditorSettings() {
   const [showInSidebar, setShowInSidebar] = useEditorShowInSidebar();
   const [followProject, setFollowProject] = useEditorFollowProject();
   const [editorZoom, setEditorZoom] = useEditorZoom();
-  const fill = ((editorZoom - EDITOR_ZOOM_MIN) / (EDITOR_ZOOM_MAX - EDITOR_ZOOM_MIN)) * 100;
+  const [explorerZoom, setExplorerZoom] = useEditorExplorerZoom();
 
   return (
     <div className="space-y-3 p-4">
@@ -32,28 +86,25 @@ export function EditorSettings() {
           className="size-4 shrink-0 rounded border-slate-300 accent-accent dark:border-border-strong"
         />
       </label>
-      <div className="max-w-sm space-y-2 rounded-lg border border-slate-200 px-3 py-2.5 dark:border-border">
-        <label htmlFor="editor-zoom" className="flex items-center text-sm font-medium">
-          Zoom del editor
-          <span className="ml-auto rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600 dark:bg-raised dark:text-muted">{editorZoom}%</span>
-        </label>
-        <input
+      <div className="grid gap-3 sm:grid-cols-2">
+        <ZoomControl
+          id="editor-explorer-zoom"
+          label="Zoom del explorador lateral"
+          help="Tamaño del texto del explorador lateral de archivos del editor (árbol y buscador). Se aplica al momento y se guarda en este navegador."
+          zoom={explorerZoom}
+          min={EDITOR_EXPLORER_ZOOM_MIN}
+          max={EDITOR_EXPLORER_ZOOM_MAX}
+          onChange={setExplorerZoom}
+        />
+        <ZoomControl
           id="editor-zoom"
-          type="range"
+          label="Zoom del editor"
+          help="Tamaño del texto en el editor de archivos (hilos y proyecto). Se aplica al momento y se guarda en este navegador."
+          zoom={editorZoom}
           min={EDITOR_ZOOM_MIN}
           max={EDITOR_ZOOM_MAX}
-          step={5}
-          value={editorZoom}
-          onChange={(event) => setEditorZoom(Number(event.target.value))}
-          className="ui-range w-full"
-          style={{ "--fill": `${fill}%` } as React.CSSProperties}
+          onChange={setEditorZoom}
         />
-        <div className="flex justify-between text-[11px] text-slate-400 dark:text-muted">
-          <span>{EDITOR_ZOOM_MIN}%</span>
-          <button type="button" className="hover:text-slate-700 dark:hover:text-white" onClick={() => setEditorZoom(100)}>100%</button>
-          <span>{EDITOR_ZOOM_MAX}%</span>
-        </div>
-        <p className="text-xs text-slate-500 dark:text-muted">Tamaño del texto en el editor de archivos (hilos y proyecto). Se aplica al momento y se guarda en este navegador.</p>
       </div>
     </div>
   );

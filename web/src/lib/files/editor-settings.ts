@@ -78,6 +78,50 @@ export function useEditorZoom(): [number, (percent: number) => void] {
   return [zoom, setEditorZoom];
 }
 
+export const EDITOR_EXPLORER_ZOOM_MIN = 80;
+export const EDITOR_EXPLORER_ZOOM_MAX = 200;
+export const EDITOR_EXPLORER_ZOOM_DEFAULT = 100;
+
+// The explorer's base size: the text-xs (0.75rem) its sidebar used to set on
+// each element. Scaling it on the sidebar container — where descendants
+// inherit it — is the site that wins, like the editor zoom inside the
+// CodeMirror theme. Smaller explorer text is written relative to this base
+// (em), so the whole explorer grows together.
+export const EDITOR_EXPLORER_BASE_REM = 0.75;
+
+export function editorExplorerFontSize(percent: number): string {
+  return `calc(${EDITOR_EXPLORER_BASE_REM}rem * ${percent} / 100)`;
+}
+
+export function getEditorExplorerZoom(): number {
+  const raw = Number(storage.get(storageKeys.editorExplorerZoom));
+  if (!Number.isFinite(raw) || raw <= 0) return EDITOR_EXPLORER_ZOOM_DEFAULT;
+  return Math.min(EDITOR_EXPLORER_ZOOM_MAX, Math.max(EDITOR_EXPLORER_ZOOM_MIN, Math.round(raw)));
+}
+
+export function setEditorExplorerZoom(percent: number) {
+  const clamped = Math.min(
+    EDITOR_EXPLORER_ZOOM_MAX,
+    Math.max(EDITOR_EXPLORER_ZOOM_MIN, Math.round(percent) || EDITOR_EXPLORER_ZOOM_DEFAULT),
+  );
+  storage.set(storageKeys.editorExplorerZoom, String(clamped));
+  events.editorSettingsChanged.emit();
+}
+
+export function useEditorExplorerZoom(): [number, (percent: number) => void] {
+  const [zoom, setZoom] = useState(getEditorExplorerZoom);
+  useEffect(() => {
+    const sync = () => setZoom(getEditorExplorerZoom());
+    const off = events.editorSettingsChanged.on(sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      off();
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  return [zoom, setEditorExplorerZoom];
+}
+
 export function getEditorProject(): string {
   return storage.get(storageKeys.editorProject) ?? "";
 }

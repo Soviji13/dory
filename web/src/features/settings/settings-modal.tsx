@@ -87,7 +87,7 @@ const OPTIONS: Record<string, string[]> = {
   connectors: ["Conectores MCP", "Añadir conector", "Conectar", "Credenciales", "Ámbito"],
   memories: ["Memorias", "Decisiones", "Lecciones"],
   projects: ["Proyectos", "Repositorios", "Carpeta de proyectos"],
-  editor: ["Editor en la barra lateral", "Mostrar el Editor en la barra lateral", "Seguir al proyecto actual", "proyecto del editor", "Zoom del editor"],
+  editor: ["Editor en la barra lateral", "Mostrar el Editor en la barra lateral", "Seguir al proyecto actual", "proyecto del editor", "Zoom del explorador lateral", "Zoom del editor"],
   "source-control": ["Actualizar la rama del hilo automáticamente", "Auto-pull", "Sincronizar rama"],
   worktrees: ["Ubicación por defecto", "Convención de nombres de rama", "Eliminar el worktree al borrar o archivar el hilo", "Eliminar el worktree al mergear su rama"],
   github: ["Conectar GitHub", "Cerrar sesión"],

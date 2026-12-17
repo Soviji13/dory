@@ -36,6 +36,7 @@ export const storageKeys = {
   projectFilesExpanded: (id: string) => `dory-project-files-expanded:${id}`,
   editorVim: "dory.editor-vim",
   editorZoom: "dory.editor-zoom",
+  editorExplorerZoom: "dory.editor-explorer-zoom",
   editorShowInSidebar: "dory.editor-show-in-sidebar",
   editorFollowProject: "dory.editor-follow-project",
   editorProject: "dory.editor-project",

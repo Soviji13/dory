@@ -26,6 +26,7 @@ import { FileEventsClient } from "../../lib/files/events";
 import { purgeEditorState } from "../../lib/files/editor-state-cache";
 import { scopeKey, type FilesScope } from "../../lib/files/scope";
 import { baseName } from "../../lib/files/tree";
+import { editorExplorerFontSize, useEditorExplorerZoom } from "../../lib/files/editor-settings";
 import { useEditorVim } from "../../lib/files/vim";
 import { merge3 } from "../../lib/merge3";
 import type { FileSelection } from "./code-editor";
@@ -62,6 +63,7 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
   const [sidebarWidth, setSidebarWidth] = useState(230);
   const [mobileShowEditor, setMobileShowEditor] = useState(false);
   const [vimEnabled, setVimEnabled] = useEditorVim();
+  const [explorerZoom] = useEditorExplorerZoom();
   const [vimMode, setVimMode] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -586,7 +588,10 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
     >
       {/* Left sidebar: Explorer / Search */}
       <div
-        style={{ width: sidebarWidth }}
+        // Explorer zoom (Ajustes → Editor): the sidebar's base font size,
+        // scaled here where every descendant inherits it (the old text-xs
+        // base, 0.75rem with 1/.75 line height), so it always wins.
+        style={{ width: sidebarWidth, fontSize: editorExplorerFontSize(explorerZoom), lineHeight: 1.3333 }}
         className={`flex h-full shrink-0 flex-col border-r border-slate-200 bg-slate-50/50 dark:border-border dark:bg-surface/40 ${
           mobileShowEditor ? "hidden sm:flex" : "flex w-full sm:w-auto"
         }`}
@@ -602,13 +607,13 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
                 }}
                 aria-label="Seleccionar otro proyecto"
                 title="Seleccionar otro proyecto"
-                className="grid size-6 shrink-0 place-items-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-muted dark:hover:bg-raised dark:hover:text-text"
+                className="grid size-[2em] shrink-0 place-items-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-muted dark:hover:bg-raised dark:hover:text-text"
               >
-                <ArrowLeft weight="regular" className="size-3.5" />
+                <ArrowLeft weight="regular" className="size-[1.1667em]" />
               </button>
             )}
             {title && (
-              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-800 dark:text-text" title={title}>
+              <span className="min-w-0 flex-1 truncate font-semibold text-slate-800 dark:text-text" title={title}>
                 {title}
               </span>
             )}
@@ -618,25 +623,25 @@ export function FilesPanel({ scope, active, title, onBack }: FilesPanelProps) {
           <button
             type="button"
             onClick={() => setSidebarMode("tree")}
-            className={`flex flex-1 items-center justify-center gap-1 rounded py-1 text-xs font-medium transition-colors ${
+            className={`flex flex-1 items-center justify-center gap-1 rounded py-1 font-medium transition-colors ${
               sidebarMode === "tree"
                 ? "bg-slate-100 text-slate-900 dark:bg-raised dark:text-text"
                 : "text-slate-500 hover:text-slate-800 dark:text-muted dark:hover:text-text"
             }`}
           >
-            <FolderOpen className="size-3.5" />
+            <FolderOpen className="size-[1.1667em]" />
             <span>Explorador</span>
           </button>
           <button
             type="button"
             onClick={() => setSidebarMode("search")}
-            className={`flex flex-1 items-center justify-center gap-1 rounded py-1 text-xs font-medium transition-colors ${
+            className={`flex flex-1 items-center justify-center gap-1 rounded py-1 font-medium transition-colors ${
               sidebarMode === "search"
                 ? "bg-slate-100 text-slate-900 dark:bg-raised dark:text-text"
                 : "text-slate-500 hover:text-slate-800 dark:text-muted dark:hover:text-text"
             }`}
           >
-            <MagnifyingGlass className="size-3.5" />
+            <MagnifyingGlass className="size-[1.1667em]" />
             <span>Buscar</span>
           </button>
         </div>
