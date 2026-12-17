@@ -280,9 +280,13 @@ export const FileTree = memo(function FileTree({
               depth={0}
               collapsed={collapsedModified}
               activePath={activePath}
+              renaming={renaming}
               onToggle={toggleModifiedDir}
               onOpen={onOpen}
               onContext={(ctx) => setMenu(ctx)}
+              onRenameStart={(path) => setRenaming(path)}
+              onRenameSubmit={handleRename}
+              onRenameCancel={() => setRenaming(null)}
             />
           )
         ) : (
@@ -305,6 +309,7 @@ export const FileTree = memo(function FileTree({
             onCreateCancel={() => setCreating(null)}
             onRenameSubmit={handleRename}
             onRenameCancel={() => setRenaming(null)}
+            onRenameStart={(path) => setRenaming(path)}
           />
         )}
       </div>
@@ -416,17 +421,25 @@ function ModifiedTreeBranch({
   depth,
   collapsed,
   activePath,
+  renaming,
   onToggle,
   onOpen,
   onContext,
+  onRenameStart,
+  onRenameSubmit,
+  onRenameCancel,
 }: {
   nodes: ModifiedNode[];
   depth: number;
   collapsed: string[];
   activePath: string | null;
+  renaming: string | null;
   onToggle: (dir: string) => void;
   onOpen: (path: string, preview: boolean) => void;
   onContext: (ctx: ContextState) => void;
+  onRenameStart: (path: string) => void;
+  onRenameSubmit: (from: string, newName: string) => void;
+  onRenameCancel: () => void;
 }) {
   return (
     <>
@@ -434,12 +447,29 @@ function ModifiedTreeBranch({
         const isDir = node.kind === "dir";
         const isOpen = isDir && !collapsed.includes(node.path);
         const isActive = activePath === node.path;
+        if (renaming === node.path) {
+          return (
+            <InlineNameInput
+              key={node.path}
+              depth={depth}
+              initial={node.name}
+              onSubmit={(name) => onRenameSubmit(node.path, name)}
+              onCancel={onRenameCancel}
+            />
+          );
+        }
         return (
           <div key={node.path}>
             <button
               type="button"
               style={{ paddingLeft: `${depth + 0.6667}em` }}
               onClick={() => (isDir ? onToggle(node.path) : onOpen(node.path, true))}
+              onKeyDown={(e) => {
+                if (e.key === "F2") {
+                  e.preventDefault();
+                  onRenameStart(node.path);
+                }
+              }}
               onDoubleClick={() => {
                 if (!isDir) onOpen(node.path, false);
               }}
@@ -475,9 +505,13 @@ function ModifiedTreeBranch({
                 depth={depth + 1}
                 collapsed={collapsed}
                 activePath={activePath}
+                renaming={renaming}
                 onToggle={onToggle}
                 onOpen={onOpen}
                 onContext={onContext}
+                onRenameStart={onRenameStart}
+                onRenameSubmit={onRenameSubmit}
+                onRenameCancel={onRenameCancel}
               />
             )}
           </div>
@@ -506,6 +540,7 @@ type TreeBranchProps = {
   onCreateCancel: () => void;
   onRenameSubmit: (from: string, newName: string) => void;
   onRenameCancel: () => void;
+  onRenameStart: (path: string) => void;
 };
 
 function TreeBranch({
@@ -527,6 +562,7 @@ function TreeBranch({
   onCreateCancel,
   onRenameSubmit,
   onRenameCancel,
+  onRenameStart,
 }: TreeBranchProps) {
   const { data, isLoading, error } = useQuery({
     queryKey: qk.fsTree(scopeKey, dir),
@@ -587,6 +623,12 @@ function TreeBranch({
               type="button"
               style={{ paddingLeft: `${depth + 0.6667}em` }}
               onClick={() => (isDir ? onToggle(entry.path) : onOpen(entry.path, true))}
+              onKeyDown={(e) => {
+                if (e.key === "F2") {
+                  e.preventDefault();
+                  onRenameStart(entry.path);
+                }
+              }}
               onDoubleClick={() => {
                 if (!isDir) onOpen(entry.path, false);
               }}
@@ -636,6 +678,7 @@ function TreeBranch({
                 onCreateCancel={onCreateCancel}
                 onRenameSubmit={onRenameSubmit}
                 onRenameCancel={onRenameCancel}
+                onRenameStart={onRenameStart}
               />
             )}
           </div>
